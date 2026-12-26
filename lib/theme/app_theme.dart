@@ -5,13 +5,20 @@ abstract final class AppColors {
   static const background = Color(0xFF0F0F1A);
   static const card = Color(0xFF1E1E32);
   static const indigo = Color(0xFF1A1A3E);
+  static const glow = Color(0xFF2B2860);
   static const primary = Color(0xFF6C63FF);
   static const primaryLight = Color(0xFF8B85FF);
   static const danger = Color(0xFFFF6B6B);
 
   static const text = Colors.white;
   static final textMuted = Colors.white.withValues(alpha: 0.62);
+  static final textDone = Colors.white.withValues(alpha: 0.45);
   static final line = Colors.white.withValues(alpha: 0.12);
+
+  // Ruled paper: a violet tint that fades towards the bottom, and the rules.
+  static final sheetTop = primary.withValues(alpha: 0.15);
+  static final sheetBottom = primary.withValues(alpha: 0.03);
+  static final rule = primaryLight.withValues(alpha: 0.24);
 
   static const primaryGradient = LinearGradient(
     begin: Alignment.topLeft,

@@ -9,7 +9,6 @@ class TaskCheck extends StatelessWidget {
     required this.title,
     required this.isDone,
     required this.onTap,
-    this.onSheet = false,
   });
 
   static const _size = 28.0;
@@ -22,12 +21,8 @@ class TaskCheck extends StatelessWidget {
   final bool isDone;
   final VoidCallback onTap;
 
-  // True when the check sits on violet and has to be white to stand out.
-  final bool onSheet;
-
   @override
   Widget build(BuildContext context) {
-    final fill = onSheet ? Colors.white : AppColors.primary;
     return Semantics(
       label: 'Mark "$title" as done',
       checked: isDone,
@@ -44,19 +39,19 @@ class TaskCheck extends StatelessWidget {
               height: _size,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: isDone ? fill : fill.withValues(alpha: 0),
+                color: AppColors.primary.withValues(alpha: isDone ? 1 : 0),
                 border: Border.all(
-                  color: isDone || onSheet
-                      ? fill
+                  color: isDone
+                      ? AppColors.primary
                       : Colors.white.withValues(alpha: 0.45),
                   width: 2,
                 ),
               ),
               child: isDone
-                  ? Icon(
+                  ? const Icon(
                       Icons.check_rounded,
                       size: 18,
-                      color: onSheet ? AppColors.primary : Colors.white,
+                      color: Colors.white,
                     )
                   : null,
             ),

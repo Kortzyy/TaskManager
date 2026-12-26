@@ -47,8 +47,6 @@ class TaskRow extends StatelessWidget {
                         task.title,
                         crossedOut: crossedOut,
                         style: AppText.title,
-                        crossedOutColor: AppColors.textMuted,
-                        lineColor: AppColors.primaryLight,
                       ),
                       if (caption != null)
                         Padding(

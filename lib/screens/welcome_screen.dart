@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../widgets/backdrop.dart';
 import '../widgets/cross_out_text.dart';
 import '../widgets/ruled_sheet.dart';
 
@@ -76,73 +77,78 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   Widget build(BuildContext context) {
     final safe = MediaQuery.paddingOf(context);
     return Scaffold(
-      backgroundColor: AppColors.primary,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final column =
-              math.min(constraints.maxWidth, AppGrid.columnWidth) -
-                  AppGrid.margin * 2;
-          final height = constraints.maxHeight - safe.vertical;
+      body: Backdrop(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final column =
+                math.min(constraints.maxWidth, AppGrid.columnWidth) -
+                    AppGrid.margin * 2;
+            final height = constraints.maxHeight - safe.vertical;
 
-          // The answer is as wide as the column, unless the window is too short.
-          final pitch = math.min(
-            _sizeToFill(column, _answer.first) * 0.48,
-            math.max(AppGrid.touchTarget, height / _usedRows),
-          );
-          final answerSize = pitch / 0.48;
-          final rows = math.max(_usedRows, height ~/ pitch);
-          final spare = math.max(0.0, height - rows * pitch);
+            // The answer is as wide as the column, unless the window is too short.
+            final pitch = math.min(
+              _sizeToFill(column, _answer.first) * 0.48,
+              math.max(AppGrid.touchTarget, height / _usedRows),
+            );
+            final answerSize = pitch / 0.48;
+            final rows = math.max(_usedRows, height ~/ pitch);
+            // The sheet ends on a rule, at the bottom of the window.
+            final spare = math.max(
+              0.0,
+              height - (rows - 1) * pitch - RuledSheet.ruleIn(pitch),
+            );
 
-          return SingleChildScrollView(
-            // When the page doesn't fit, start at the end, with the button.
-            reverse: true,
-            child: AnimatedBuilder(
-              animation: _intro,
-              builder: (context, _) => RuledSheet(
-                pitch: pitch,
-                top: safe.top + spare,
-                children: [
-                  SheetRow(
-                    pitch: pitch,
-                    child: const Text('Task Manager', style: AppText.heading),
-                  ),
-                  SizedBox(height: (rows - _usedRows) * pitch),
-                  Semantics(
-                    container: true,
-                    label: 'Write it down, then cross it out.',
-                    excludeSemantics: true,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final (i, habit) in _habits.indexed)
-                          _habit(habit, pitch, _part(400 + i * 360, 340)),
-                        _answerLines(pitch, answerSize),
-                        SheetRow(
-                          pitch: pitch,
-                          child: Opacity(
-                            opacity: _part(2850, 350),
-                            child: Text(
-                              _afterwards,
-                              textScaler: TextScaler.noScaling,
-                              style: AppText.display(pitch * 0.64, height: 1),
+            return SingleChildScrollView(
+              // When the page doesn't fit, start at the end, with the button.
+              reverse: true,
+              child: AnimatedBuilder(
+                animation: _intro,
+                builder: (context, _) => RuledSheet(
+                  pitch: pitch,
+                  top: safe.top + spare,
+                  children: [
+                    SheetRow(
+                      pitch: pitch,
+                      child: const Text('Task Manager', style: AppText.heading),
+                    ),
+                    SizedBox(height: (rows - _usedRows) * pitch),
+                    Semantics(
+                      container: true,
+                      label: 'Write it down, then cross it out.',
+                      excludeSemantics: true,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final (i, habit) in _habits.indexed)
+                            _habit(habit, pitch, _part(400 + i * 360, 340)),
+                          _answerLines(pitch, answerSize),
+                          SheetRow(
+                            pitch: pitch,
+                            child: Opacity(
+                              opacity: _part(2850, 350),
+                              child: Text(
+                                _afterwards,
+                                textScaler: TextScaler.noScaling,
+                                style: AppText.display(pitch * 0.64, height: 1),
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  SheetButton(
-                    pitch: pitch,
-                    label: 'Start my list',
-                    icon: Icons.edit_rounded,
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                  SizedBox(height: safe.bottom),
-                ],
+                    SheetButton(
+                      pitch: pitch,
+                      label: 'Start my list',
+                      icon: Icons.edit_rounded,
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                    SizedBox(height: safe.bottom),
+                  ],
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -163,12 +169,11 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       pitch: pitch,
       child: CrossOutLine(
         progress: progress,
-        color: AppColors.indigo,
         child: Text(
           text,
           textScaler: TextScaler.noScaling,
           style: AppText.display(pitch * 0.64, height: 1).copyWith(
-            color: Color.lerp(AppColors.text, AppColors.indigo, progress),
+            color: Color.lerp(AppColors.text, AppColors.textDone, progress),
           ),
         ),
       ),
@@ -211,7 +216,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                     left: visible == 0 ? 0 : size * 0.06,
                     top: size * 0.04,
                   ),
-                  color: AppColors.background,
+                  color: AppColors.primaryLight,
                 ),
             ],
           ),

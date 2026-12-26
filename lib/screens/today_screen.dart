@@ -31,46 +31,32 @@ class TodayScreen extends StatelessWidget {
     final pending = provider.pending;
     final after = pending.skip(1).toList();
 
-    // The violet of the sheet continues behind the status bar.
-    return ColoredBox(
-      color: AppColors.primary,
-      child: SafeArea(
-        left: false,
-        right: false,
-        bottom: false,
-        child: Material(
-          color: AppColors.background,
-          child: ListView(
-            physics: const ClampingScrollPhysics(),
-            padding: const EdgeInsets.only(bottom: 24),
-            children: [
-              _NextSheet(
-                next: pending.firstOrNull,
-                today: provider.onDay(now),
-                hasTasks: provider.tasks.isNotEmpty,
-                now: now,
-                onAdd: onAdd,
-              ),
-              if (pending.isNotEmpty) ...[
-                _AfterHeading(
-                  title: after.isEmpty ? 'Nothing after this' : 'After this',
-                  onSeeAll: after.length > _shownAfterNext ? onSeeAll : null,
-                ),
-                for (final task in after.take(_shownAfterNext)) ...[
-                  const ColumnLine(),
-                  TaskRow(
-                    key: ValueKey(task.id),
-                    task: task,
-                    caption: dueLabel(context, task, now),
-                    isOverdue: task.isOverdue(now),
-                    offerUndo: true,
-                  ),
-                ],
-              ],
-            ],
-          ),
+    return SheetPage(
+      children: [
+        _NextSheet(
+          next: pending.firstOrNull,
+          today: provider.onDay(now),
+          hasTasks: provider.tasks.isNotEmpty,
+          now: now,
+          onAdd: onAdd,
         ),
-      ),
+        if (pending.isNotEmpty) ...[
+          _AfterHeading(
+            title: after.isEmpty ? 'Nothing after this' : 'After this',
+            onSeeAll: after.length > _shownAfterNext ? onSeeAll : null,
+          ),
+          for (final task in after.take(_shownAfterNext)) ...[
+            const ColumnLine(),
+            TaskRow(
+              key: ValueKey(task.id),
+              task: task,
+              caption: dueLabel(context, task, now),
+              isOverdue: task.isOverdue(now),
+              offerUndo: true,
+            ),
+          ],
+        ],
+      ],
     );
   }
 }
@@ -113,7 +99,7 @@ class _AfterHeading extends StatelessWidget {
   }
 }
 
-// The violet sheet with the next task written on it in large type.
+// The sheet with the next task written on it in large type.
 class _NextSheet extends StatelessWidget {
   const _NextSheet({
     required this.next,
@@ -180,6 +166,7 @@ class _NextSheet extends StatelessWidget {
                       title: title,
                       crossedOut: crossedOut,
                       caption: caption,
+                      isOverdue: next.isOverdue(now),
                       button: 'Mark as done',
                       icon: Icons.check_rounded,
                       onPressed: toggle,
@@ -200,6 +187,7 @@ class _SheetBody extends StatelessWidget {
     required this.title,
     this.crossedOut = false,
     required this.caption,
+    this.isOverdue = false,
     required this.button,
     required this.icon,
     required this.onPressed,
@@ -209,6 +197,7 @@ class _SheetBody extends StatelessWidget {
   final String title;
   final bool crossedOut;
   final String caption;
+  final bool isOverdue;
   final String button;
   final IconData icon;
   final VoidCallback onPressed;
@@ -223,8 +212,6 @@ class _SheetBody extends StatelessWidget {
           crossedOut: crossedOut,
           maxLines: fit.maxLines,
           style: fit.style,
-          crossedOutColor: AppColors.indigo,
-          lineColor: AppColors.indigo,
         ),
         SheetRow(
           pitch: fit.pitch,
@@ -232,7 +219,9 @@ class _SheetBody extends StatelessWidget {
             caption,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: AppText.heading,
+            style: AppText.heading.copyWith(
+              color: isOverdue ? AppColors.danger : AppColors.primaryLight,
+            ),
           ),
         ),
         SheetButton(
@@ -334,8 +323,8 @@ class _DayRow extends StatelessWidget {
                   Expanded(
                     child: Container(
                       color: i < done
-                          ? Colors.white
-                          : Color.lerp(AppColors.primary, Colors.white, 0.3),
+                          ? AppColors.primaryLight
+                          : Colors.white.withValues(alpha: 0.16),
                     ),
                   ),
               ],

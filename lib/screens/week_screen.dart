@@ -187,8 +187,14 @@ class _Day extends StatelessWidget {
       duration: SmoothHeight.duration,
       curve: SmoothHeight.curve,
       decoration: BoxDecoration(
-        color: isOpen ? AppColors.primary : AppColors.background,
-        border: Border(top: BorderSide(color: AppColors.line)),
+        gradient: isOpen
+            ? const LinearGradient(colors: [AppColors.glow, AppColors.indigo])
+            : null,
+        border: Border(
+          top: BorderSide(
+            color: isOpen ? AppColors.primaryLight : AppColors.line,
+          ),
+        ),
       ),
       child: SmoothHeight(
         child: Material(
@@ -323,7 +329,11 @@ class _OpenDay extends StatelessWidget {
                 child: Row(
                   children: [
                     _DateCell(
-                      child: Text('${day.day}', style: AppText.display(52)),
+                      child: Text(
+                        '${day.day}',
+                        style: AppText.display(52)
+                            .copyWith(color: AppColors.primaryLight),
+                      ),
                     ),
                     Expanded(
                       child: FittedBox(
@@ -383,7 +393,9 @@ class _DayTask extends StatelessWidget {
                   child: Text(
                     task.time?.format(context) ?? 'Any time',
                     style: AppText.heading.copyWith(
-                      color: crossedOut ? AppColors.indigo : null,
+                      color: crossedOut
+                          ? AppColors.textDone
+                          : AppColors.primaryLight,
                     ),
                   ),
                 ),
@@ -394,8 +406,6 @@ class _DayTask extends StatelessWidget {
                       task.title,
                       crossedOut: crossedOut,
                       style: AppText.heading,
-                      crossedOutColor: AppColors.indigo,
-                      lineColor: AppColors.indigo,
                     ),
                   ),
                 ),
@@ -403,7 +413,6 @@ class _DayTask extends StatelessWidget {
                 TaskCheck(
                   title: task.title,
                   isDone: crossedOut,
-                  onSheet: true,
                   onTap: toggle,
                 ),
               ],
@@ -434,11 +443,11 @@ class _DateCell extends StatelessWidget {
   }
 }
 
-// A rule on the violet, from edge to edge.
+// A rule on the open day, from edge to edge.
 class _SheetLine extends StatelessWidget {
   const _SheetLine();
 
   @override
   Widget build(BuildContext context) =>
-      Container(height: 1, color: Colors.white.withValues(alpha: 0.18));
+      Container(height: 1, color: AppColors.rule);
 }

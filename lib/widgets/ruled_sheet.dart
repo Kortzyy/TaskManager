@@ -1,10 +1,13 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'glow_button.dart';
 import 'page_column.dart';
 
-// The violet sheet of ruled paper that the welcome page, the next task, and a
-// new task are all written on.
+// The sheet of ruled paper that the welcome page, the next task, and a new task
+// are all written on.
 //
 // [pitch] is the distance between two rules. Every child is a whole number of
 // rows high, which is what keeps all of the text standing on the rules.
@@ -53,16 +56,50 @@ class _RulesPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = AppColors.primary);
-    final rule = Paint()..color = Colors.white.withValues(alpha: 0.18);
-    for (var y = first % pitch; y < size.height - 1; y += pitch) {
-      canvas.drawRect(Rect.fromLTWH(0, y, size.width, 1), rule);
+    final sheet = Offset.zero & size;
+    final tint = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [AppColors.sheetTop, AppColors.sheetBottom],
+    );
+    canvas.drawRect(sheet, Paint()..shader = tint.createShader(sheet));
+
+    // The last rule is the bottom edge of the sheet.
+    final rule = Paint()..color = AppColors.rule;
+    for (var y = first % pitch; y < size.height + 0.5; y += pitch) {
+      final top = math.min(y, size.height - 1);
+      canvas.drawRect(Rect.fromLTWH(0, top, size.width, 1), rule);
     }
   }
 
   @override
   bool shouldRepaint(_RulesPainter oldDelegate) =>
       pitch != oldDelegate.pitch || first != oldDelegate.first;
+}
+
+// A scrolling page that starts with a [RuledSheet]. The tint of the sheet
+// continues behind the status bar.
+class SheetPage extends StatelessWidget {
+  const SheetPage({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final safe = MediaQuery.paddingOf(context);
+    return Column(
+      children: [
+        Container(height: safe.top, color: AppColors.sheetTop),
+        Expanded(
+          child: ListView(
+            physics: const ClampingScrollPhysics(),
+            padding: EdgeInsets.only(bottom: 24 + safe.bottom),
+            children: children,
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 // A line of text standing on a rule. Large text can take more than one row.
@@ -114,21 +151,17 @@ class SheetButton extends StatelessWidget {
       padding: EdgeInsets.only(top: aboveButton, bottom: pitch / 2),
       child: SizedBox(
         height: pitch,
-        child: FilledButton(
-          onPressed: onPressed,
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.background,
-            foregroundColor: AppColors.text,
+        child: GlowButton(
+          radius: 16,
+          onTap: onPressed,
+          child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+            child: Row(
+              children: [
+                Expanded(child: Text(label, style: AppText.heading)),
+                Icon(icon, size: 24),
+              ],
             ),
-          ),
-          child: Row(
-            children: [
-              Expanded(child: Text(label, style: AppText.heading)),
-              Icon(icon, size: 24),
-            ],
           ),
         ),
       ),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../widgets/backdrop.dart';
+import '../widgets/glow_button.dart';
 import '../widgets/page_column.dart';
 import 'add_task_screen.dart';
 import 'task_list_screen.dart';
@@ -60,16 +62,18 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(
-        index: _tab,
-        children: [
-          TodayScreen(onAdd: _addTask, onSeeAll: () => _openTab(_allTab)),
-          TaskListScreen(),
-          WeekScreen(
-            selectedDay: _selectedDay,
-            onDaySelected: (day) => setState(() => _selectedDay = day),
-          ),
-        ],
+      body: Backdrop(
+        child: IndexedStack(
+          index: _tab,
+          children: [
+            TodayScreen(onAdd: _addTask, onSeeAll: () => _openTab(_allTab)),
+            TaskListScreen(),
+            WeekScreen(
+              selectedDay: _selectedDay,
+              onDaySelected: (day) => setState(() => _selectedDay = day),
+            ),
+          ],
+        ),
       ),
       bottomNavigationBar: _BottomBar(
         index: _tab,
@@ -124,7 +128,17 @@ class _BottomBar extends StatelessWidget {
                     ),
                   ),
                 ),
-                _AddButton(onTap: onAdd),
+                GlowButton(
+                  radius: 18,
+                  onTap: onAdd,
+                  child: const Tooltip(
+                    message: 'Add task',
+                    child: SizedBox.square(
+                      dimension: 56,
+                      child: Icon(Icons.add_rounded, size: 30),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -187,36 +201,6 @@ class _TabWord extends StatelessWidget {
                 ),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AddButton extends StatelessWidget {
-  const _AddButton({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(18);
-    return Tooltip(
-      message: 'Add task',
-      child: Material(
-        color: Colors.transparent,
-        child: Ink(
-          width: 56,
-          height: 56,
-          decoration: BoxDecoration(
-            gradient: AppColors.primaryGradient,
-            borderRadius: radius,
-          ),
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: radius,
-            child: const Icon(Icons.add_rounded, size: 30),
           ),
         ),
       ),

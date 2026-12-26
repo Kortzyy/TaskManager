@@ -47,7 +47,7 @@ lib/
   screens/          Welcome, Today, All, Week, and New task
   theme/            Colors, text styles, and the alignment grid
   utils/            Date labels
-  widgets/          Page column, ruled sheet, crossed-out text, and task rows
+  widgets/          Backdrop, page column, ruled sheet, buttons, and task rows
 assets/fonts/       Bricolage Grotesque font files
 test/               Widget and logic tests
 ```
@@ -55,9 +55,9 @@ test/               Widget and logic tests
 ## Design rules
 
 - **One column:** every screen sits in a `PageColumn`. Words start on its left margin, and controls end on its right margin.
-- **Violet means "this one":** the next task, the open day, and the task you are writing are on violet. Lists are on dark navy.
+- **Dark pages, violet accents:** pages are dark navy with an indigo light in the top-left corner. Violet is kept for buttons, checks, and whatever is open or selected.
 - **Ruled lines:** in a `RuledSheet`, the height of every row is a multiple of `pitch`, so the text stands on the lines.
-- **Crossing out:** a finished task gets a line drawn through it with `CrossOutText`.
+- **Crossing out:** a finished task fades, and a violet line is drawn through it with `CrossOutText`.
 
 ## How the state works
 

@@ -5,6 +5,7 @@ import '../models/task.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/date_labels.dart';
+import '../widgets/backdrop.dart';
 import '../widgets/page_column.dart';
 import '../widgets/ruled_sheet.dart';
 
@@ -85,65 +86,53 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
         !DateUtils.isSameDay(date, tomorrow);
 
     return Scaffold(
-      // The violet of the sheet continues behind the status bar.
-      backgroundColor: AppColors.primary,
-      body: SafeArea(
-        left: false,
-        right: false,
-        bottom: false,
-        child: Material(
-          color: AppColors.background,
-          child: ListView(
-            physics: const ClampingScrollPhysics(),
-            padding: EdgeInsets.only(
-              bottom: 24 + MediaQuery.paddingOf(context).bottom,
+      body: Backdrop(
+        child: SheetPage(
+          children: [
+            _sheet(now),
+            const _Heading('Day'),
+            _ChoiceRow(
+              _Choice(
+                label: 'Today',
+                selected: DateUtils.isSameDay(date, today),
+                onTap: () => _setDate(today),
+              ),
+              _Choice(
+                label: 'Tomorrow',
+                selected: DateUtils.isSameDay(date, tomorrow),
+                onTap: () => _setDate(tomorrow),
+              ),
             ),
-            children: [
-              _sheet(now),
-              const _Heading('Day'),
+            const SizedBox(height: 10),
+            _ChoiceRow(
+              _Choice(
+                label: isOtherDate ? shortDate(date, now) : 'Pick a date',
+                selected: isOtherDate,
+                onTap: _pickDate,
+              ),
+              _Choice(
+                label: 'No date',
+                selected: date == null,
+                onTap: () => _setDate(null),
+              ),
+            ),
+            // A time needs a date, so it only shows once there is one.
+            if (date != null) ...[
+              const _Heading('Time'),
               _ChoiceRow(
                 _Choice(
-                  label: 'Today',
-                  selected: DateUtils.isSameDay(date, today),
-                  onTap: () => _setDate(today),
+                  label: 'Any time',
+                  selected: _time == null,
+                  onTap: () => setState(() => _time = null),
                 ),
                 _Choice(
-                  label: 'Tomorrow',
-                  selected: DateUtils.isSameDay(date, tomorrow),
-                  onTap: () => _setDate(tomorrow),
+                  label: _time?.format(context) ?? 'Pick a time',
+                  selected: _time != null,
+                  onTap: _pickTime,
                 ),
               ),
-              const SizedBox(height: 10),
-              _ChoiceRow(
-                _Choice(
-                  label: isOtherDate ? shortDate(date, now) : 'Pick a date',
-                  selected: isOtherDate,
-                  onTap: _pickDate,
-                ),
-                _Choice(
-                  label: 'No date',
-                  selected: date == null,
-                  onTap: () => _setDate(null),
-                ),
-              ),
-              // A time needs a date, so it only shows once there is one.
-              if (date != null) ...[
-                const _Heading('Time'),
-                _ChoiceRow(
-                  _Choice(
-                    label: 'Any time',
-                    selected: _time == null,
-                    onTap: () => setState(() => _time = null),
-                  ),
-                  _Choice(
-                    label: _time?.format(context) ?? 'Pick a time',
-                    selected: _time != null,
-                    onTap: _pickTime,
-                  ),
-                ),
-              ],
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -173,12 +162,14 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                 TextButton(
                   onPressed: () => Navigator.pop(context),
                   style: TextButton.styleFrom(
-                    foregroundColor: AppColors.text,
                     padding: EdgeInsets.zero,
                     alignment: Alignment.centerRight,
                     minimumSize: const Size(72, AppGrid.touchTarget),
                   ),
-                  child: const Text('Cancel', style: AppText.heading),
+                  child: Text(
+                    'Cancel',
+                    style: AppText.heading.copyWith(color: AppColors.textMuted),
+                  ),
                 ),
               ],
             ),
@@ -196,12 +187,12 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
             onChanged: (_) {
               if (_titleIsMissing) setState(() => _titleIsMissing = false);
             },
-            cursorColor: AppColors.background,
+            cursorColor: AppColors.primaryLight,
             cursorWidth: 4,
             style: style,
             decoration: InputDecoration.collapsed(
               hintText: 'What needs doing?',
-              hintStyle: style.copyWith(color: AppColors.indigo),
+              hintStyle: style.copyWith(color: AppColors.textDone),
             ),
           ),
           SheetRow(
@@ -218,7 +209,11 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                       ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppText.heading,
+                style: AppText.heading.copyWith(
+                  color: _titleIsMissing
+                      ? AppColors.danger
+                      : AppColors.primaryLight,
+                ),
               ),
             ),
           ),
@@ -290,7 +285,12 @@ class _Choice extends StatelessWidget {
       selected: selected,
       child: Material(
         color: selected ? AppColors.primary : AppColors.card,
-        borderRadius: radius,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(
+            color: selected ? AppColors.primary : AppColors.line,
+          ),
+        ),
         child: InkWell(
           onTap: onTap,
           borderRadius: radius,

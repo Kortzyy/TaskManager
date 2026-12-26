@@ -76,6 +76,8 @@ void main() {
 
     expect(provider.tasks.single.title, 'Buy groceries');
     expect(find.text('0 of 1 done'), findsOneWidget);
+    // A screen reader has to find the button by itself, not as part of the text.
+    expect(find.bySemanticsLabel('Mark as done'), findsOneWidget);
     for (final tab in ['Today', 'All', 'Week']) {
       await openTab(tester, tab);
       expect(find.text('Buy groceries'), findsOneWidget, reason: tab);
