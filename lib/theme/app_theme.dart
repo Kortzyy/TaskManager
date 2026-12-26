@@ -10,44 +10,47 @@ abstract final class AppColors {
   static const primaryLight = Color(0xFF8B85FF);
   static const danger = Color(0xFFFF6B6B);
 
+  // Violet and red for small text. The colors above are too dark for that on
+  // the lighter surfaces.
+  static const accentText = Color(0xFFABA6FF);
+  static const dangerText = Color(0xFFFF8A8A);
+
   static const text = Colors.white;
-  static final textMuted = Colors.white.withValues(alpha: 0.62);
-  static final textDone = Colors.white.withValues(alpha: 0.45);
-  static final line = Colors.white.withValues(alpha: 0.12);
+  static final textMuted = Colors.white.withValues(alpha: 0.66);
+  static final outline = Colors.white.withValues(alpha: 0.46);
+  static final line = Colors.white.withValues(alpha: 0.09);
 
-  // Ruled paper: a violet tint that fades towards the bottom, and the rules.
-  static final sheetTop = primary.withValues(alpha: 0.15);
-  static final sheetBottom = primary.withValues(alpha: 0.03);
-  static final rule = primaryLight.withValues(alpha: 0.24);
-
-  static const primaryGradient = LinearGradient(
+  static const keyGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [primaryLight, primary],
   );
 }
 
-// The alignment grid. On every screen, words start on the left margin of one
-// column and controls end on its right margin.
+// The alignment grid. Every screen is one column with the same margins, and so
+// is the bar at the bottom.
 abstract final class AppGrid {
   static const margin = 24.0;
   static const columnWidth = 560.0;
   static const touchTarget = 48.0;
+
+  // The distance between the edge of a card and the text on it.
+  static const cardPadding = 24.0;
 }
 
 abstract final class AppText {
-  // Headlines. This cut of the font is narrow and heavy, so use it large.
-  static TextStyle display(double size, {double height = 1.05}) => TextStyle(
-        fontFamily: 'Bricolage Grotesque Display',
-        fontWeight: FontWeight.w800,
-        fontSize: size,
-        height: height,
-        letterSpacing: size * -0.005,
-        color: AppColors.text,
-      );
+  static const family = 'Bricolage Grotesque';
 
-  // Also the smallest text on violet. Anything smaller or lighter is hard to
-  // read there.
+  // Headlines. The letters of this cut are close together, so use it large.
+  static TextStyle display(double size, {double height = 1.04}) => TextStyle(
+    fontFamily: 'Bricolage Grotesque Display',
+    fontWeight: FontWeight.w700,
+    fontSize: size,
+    height: height,
+    letterSpacing: size * -0.018,
+    color: AppColors.text,
+  );
+
   static const heading = TextStyle(
     fontSize: 19,
     height: 1.3,
@@ -57,15 +60,31 @@ abstract final class AppText {
 
   static const title = TextStyle(
     fontSize: 18,
-    height: 1.3,
+    height: 1.25,
     fontWeight: FontWeight.w600,
     color: AppColors.text,
   );
 
+  // A date or a value that stands out in violet.
+  static const accent = TextStyle(
+    fontSize: 17,
+    height: 1.3,
+    fontWeight: FontWeight.w700,
+    color: AppColors.accentText,
+  );
+
   static final caption = TextStyle(
-    fontSize: 14.5,
-    height: 1.35,
+    fontSize: 15,
+    height: 1.3,
     fontWeight: FontWeight.w500,
+    color: AppColors.textMuted,
+  );
+
+  // Under the icons of the bottom bar, and on the days of the week.
+  static final label = TextStyle(
+    fontSize: 13,
+    height: 1.2,
+    fontWeight: FontWeight.w600,
     color: AppColors.textMuted,
   );
 }
@@ -89,25 +108,36 @@ abstract final class AppTheme {
 
     return ThemeData(
       useMaterial3: true,
-      fontFamily: 'Bricolage Grotesque',
+      fontFamily: AppText.family,
       colorScheme: scheme,
       scaffoldBackgroundColor: AppColors.background,
+      // Keys move when they are pressed, so they need no ripple on top.
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: Colors.transparent,
       // Desktop and web make controls smaller by default. Keeping one size
       // keeps them on the grid everywhere.
       materialTapTargetSize: MaterialTapTargetSize.padded,
       visualDensity: VisualDensity.standard,
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.card,
-        actionTextColor: AppColors.primaryLight,
+        backgroundColor: const Color(0xFF34345A),
+        actionTextColor: AppColors.accentText,
         contentTextStyle: AppText.title.copyWith(
-          fontFamily: 'Bricolage Grotesque',
+          fontFamily: AppText.family,
           fontSize: 16,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
+      tooltipTheme: TooltipThemeData(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        textStyle: AppText.label.copyWith(color: AppColors.text),
+        decoration: BoxDecoration(
+          color: const Color(0xFF34345A),
+          borderRadius: BorderRadius.circular(12),
+        ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(foregroundColor: AppColors.primaryLight),
+        style: TextButton.styleFrom(foregroundColor: AppColors.accentText),
       ),
     );
   }

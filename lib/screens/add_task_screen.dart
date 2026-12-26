@@ -1,16 +1,22 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../models/task.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/date_labels.dart';
+import '../utils/haptics.dart';
+import '../widgets/animated_rows.dart';
 import '../widgets/backdrop.dart';
+import '../widgets/day_strip.dart';
+import '../widgets/key_button.dart';
 import '../widgets/page_column.dart';
-import '../widgets/ruled_sheet.dart';
+import '../widgets/surface.dart';
+import '../widgets/time_dial.dart';
 
-// Collects a title and an optional date and time. The title is written on the
-// same sheet, in the same place, as the next task on the Today tab.
+// Collects a title and an optional date and time. It closes with true when the
+// task has been saved.
 // Uses context.read() to call addTask() without listening for changes,
 // since this screen only writes to the Provider, never reads from it.
 class AddTaskScreen extends StatefulWidget {
@@ -22,27 +28,47 @@ class AddTaskScreen extends StatefulWidget {
   State<AddTaskScreen> createState() => _AddTaskScreenState();
 }
 
-class _AddTaskScreenState extends State<AddTaskScreen> {
-  static const _pitch = 48.0;
-  static const _titleSize = 44.0;
-
+class _AddTaskScreenState extends State<AddTaskScreen>
+    with SingleTickerProviderStateMixin {
   final _title = TextEditingController();
   final _titleFocus = FocusNode();
+  late final _shake = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 420),
+  );
+  Animation<double>? _opening;
   late DateTime? _date = widget.initialDate;
   TimeOfDay? _time;
   bool _titleIsMissing = false;
 
+  // The keyboard waits until the page is fully open. Two things moving at once
+  // would make both of them stutter.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final opening = ModalRoute.of(context)?.animation;
+    if (opening == _opening) return;
+    _opening?.removeStatusListener(_onOpened);
+    _opening = opening?..addStatusListener(_onOpened);
+  }
+
+  void _onOpened(AnimationStatus status) {
+    if (status.isCompleted) _titleFocus.requestFocus();
+  }
+
   @override
   void dispose() {
+    _opening?.removeStatusListener(_onOpened);
     _title.dispose();
     _titleFocus.dispose();
+    _shake.dispose();
     super.dispose();
   }
 
   void _setDate(DateTime? date) => setState(() {
-        _date = date;
-        if (date == null) _time = null;
-      });
+    _date = date;
+    if (date == null) _time = null;
+  });
 
   Future<void> _pickDate() async {
     final today = DateUtils.dateOnly(DateTime.now());
@@ -56,10 +82,11 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     if (picked != null && mounted) _setDate(picked);
   }
 
-  Future<void> _pickTime() async {
+  Future<void> _pickTime(TimeOfDay restingTime) async {
+    Haptics.press();
     final picked = await showTimePicker(
       context: context,
-      initialTime: _time ?? const TimeOfDay(hour: 9, minute: 0),
+      initialTime: _time ?? restingTime,
     );
     if (picked != null && mounted) setState(() => _time = picked);
   }
@@ -67,243 +94,253 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
   void _save() {
     final title = _title.text.trim();
     if (title.isEmpty) {
+      Haptics.error();
       setState(() => _titleIsMissing = true);
       _titleFocus.requestFocus();
+      if (!MediaQuery.disableAnimationsOf(context)) _shake.forward(from: 0);
       return;
     }
     context.read<TaskProvider>().addTask(title, date: _date, time: _time);
-    Navigator.pop(context);
+    Navigator.pop(context, true);
   }
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    final today = DateUtils.dateOnly(now);
-    final tomorrow = addDays(today, 1);
     final date = _date;
-    final isOtherDate = date != null &&
-        !DateUtils.isSameDay(date, today) &&
-        !DateUtils.isSameDay(date, tomorrow);
 
     return Scaffold(
       body: Backdrop(
-        child: SheetPage(
-          children: [
-            _sheet(now),
-            const _Heading('Day'),
-            _ChoiceRow(
-              _Choice(
-                label: 'Today',
-                selected: DateUtils.isSameDay(date, today),
-                onTap: () => _setDate(today),
-              ),
-              _Choice(
-                label: 'Tomorrow',
-                selected: DateUtils.isSameDay(date, tomorrow),
-                onTap: () => _setDate(tomorrow),
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: Padding(
+                padding: MediaQuery.paddingOf(context),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      children: [
+                        PageColumn(child: _header()),
+                        PageColumn(child: _titleField()),
+                        const SizedBox(height: 20),
+                        PageColumn(
+                          child: _SectionTitle(
+                            'Day',
+                            value: Text(
+                              date == null ? 'No date' : relativeDay(date, now),
+                              style: AppText.accent,
+                            ),
+                          ),
+                        ),
+                        PageColumn(
+                          margin: 0,
+                          child: DayStrip(
+                            date: date,
+                            now: now,
+                            onChanged: _setDate,
+                            onPickOther: _pickDate,
+                          ),
+                        ),
+                        // A time needs a date, so it only shows with one.
+                        AnimatedRows(
+                          rows: [
+                            if (date != null)
+                              PageColumn(
+                                key: const ValueKey('time'),
+                                child: _timeSection(date, now),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    PageColumn(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 24, bottom: 20),
+                        child: _saveKey(),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            const SizedBox(height: 10),
-            _ChoiceRow(
-              _Choice(
-                label: isOtherDate ? shortDate(date, now) : 'Pick a date',
-                selected: isOtherDate,
-                onTap: _pickDate,
-              ),
-              _Choice(
-                label: 'No date',
-                selected: date == null,
-                onTap: () => _setDate(null),
-              ),
-            ),
-            // A time needs a date, so it only shows once there is one.
-            if (date != null) ...[
-              const _Heading('Time'),
-              _ChoiceRow(
-                _Choice(
-                  label: 'Any time',
-                  selected: _time == null,
-                  onTap: () => setState(() => _time = null),
-                ),
-                _Choice(
-                  label: _time?.format(context) ?? 'Pick a time',
-                  selected: _time != null,
-                  onTap: _pickTime,
-                ),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _sheet(DateTime now) {
-    // The type is large already, so it follows the text size setting only up
-    // to a point.
-    final scaler =
-        MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3);
-    final fontSize = scaler.scale(_titleSize);
-    final pitch = _pitch * fontSize / _titleSize;
-    final style = AppText.display(_titleSize, height: pitch / fontSize);
-
-    return MediaQuery(
-      data: MediaQuery.of(context).copyWith(textScaler: scaler),
-      child: RuledSheet(
-        pitch: pitch,
-        children: [
-          SheetRow(
-            pitch: pitch,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                const Expanded(child: Text('New task', style: AppText.heading)),
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  style: TextButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    alignment: Alignment.centerRight,
-                    minimumSize: const Size(72, AppGrid.touchTarget),
-                  ),
-                  child: Text(
-                    'Cancel',
-                    style: AppText.heading.copyWith(color: AppColors.textMuted),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(height: pitch),
-          TextField(
-            controller: _title,
-            focusNode: _titleFocus,
-            autofocus: true,
-            minLines: 2,
-            maxLines: 4,
-            textCapitalization: TextCapitalization.sentences,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _save(),
-            onChanged: (_) {
-              if (_titleIsMissing) setState(() => _titleIsMissing = false);
-            },
-            cursorColor: AppColors.primaryLight,
-            cursorWidth: 4,
-            style: style,
-            decoration: InputDecoration.collapsed(
-              hintText: 'What needs doing?',
-              hintStyle: style.copyWith(color: AppColors.textDone),
-            ),
-          ),
-          SheetRow(
-            pitch: pitch,
-            child: Semantics(
-              liveRegion: _titleIsMissing,
-              child: Text(
-                _titleIsMissing
-                    ? 'Write down what it is first'
-                    : dueLabel(
-                        context,
-                        Task(id: -1, title: '', date: _date, time: _time),
-                        now,
-                      ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.heading.copyWith(
-                  color: _titleIsMissing
-                      ? AppColors.danger
-                      : AppColors.primaryLight,
-                ),
-              ),
-            ),
-          ),
-          SheetButton(
-            pitch: pitch,
-            label: 'Save task',
-            icon: Icons.check_rounded,
-            onPressed: _save,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Heading extends StatelessWidget {
-  const _Heading(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return PageColumn(
-      child: Padding(
-        padding: const EdgeInsets.only(top: 24, bottom: 12),
-        child: Text(text, style: AppText.heading),
-      ),
-    );
-  }
-}
-
-// Two choices of equal width, from margin to margin.
-class _ChoiceRow extends StatelessWidget {
-  const _ChoiceRow(this.first, this.second);
-
-  final _Choice first;
-  final _Choice second;
-
-  @override
-  Widget build(BuildContext context) {
-    return PageColumn(
+  Widget _header() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 20, bottom: 16),
       child: Row(
         children: [
-          Expanded(child: first),
-          const SizedBox(width: 10),
-          Expanded(child: second),
+          const Expanded(child: Text('New task', style: AppText.heading)),
+          SizedBox(
+            width: 50,
+            height: AppGrid.touchTarget,
+            child: KeyButton(
+              onTap: () => Navigator.pop(context),
+              radius: 17,
+              tooltip: 'Close',
+              child: const Icon(Icons.close_rounded, size: 24),
+            ),
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _titleField() {
+    // The type is large already, so it follows the text size setting only up
+    // to a point.
+    final scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2);
+    final style = AppText.display(44, height: 1.08);
+
+    return AnimatedBuilder(
+      animation: _shake,
+      builder: (context, child) => Transform.translate(
+        offset: Offset(
+          math.sin(_shake.value * math.pi * 6) * 10 * (1 - _shake.value),
+          0,
+        ),
+        child: child,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: scaler),
+            child: TextField(
+              controller: _title,
+              focusNode: _titleFocus,
+              minLines: 2,
+              maxLines: 4,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _save(),
+              onChanged: (_) {
+                if (_titleIsMissing) setState(() => _titleIsMissing = false);
+              },
+              cursorColor: AppColors.primaryLight,
+              cursorWidth: 5,
+              cursorRadius: const Radius.circular(3),
+              style: style,
+              decoration: InputDecoration.collapsed(
+                hintText: 'What needs doing?',
+                hintStyle: style.copyWith(
+                  color: Colors.white.withValues(alpha: 0.36),
+                ),
+              ),
+            ),
+          ),
+          // The space is always there, so nothing moves when it is needed.
+          Semantics(
+            liveRegion: _titleIsMissing,
+            child: Text(
+              _titleIsMissing ? 'Write down what it is first' : '',
+              style: AppText.caption.copyWith(color: AppColors.dangerText),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _timeSection(DateTime date, DateTime now) {
+    // Until there is a time, the dial stands at the next hour or at 9:00.
+    final restingTime = DateUtils.isSameDay(date, now)
+        ? TimeOfDay(hour: math.min(now.hour + 1, 23), minute: 0)
+        : const TimeOfDay(hour: 9, minute: 0);
+    final time = _time;
+
+    return Column(
+      children: [
+        _SectionTitle(
+          'Time',
+          value: Row(
+            children: [
+              TextButton(
+                onPressed: () => _pickTime(restingTime),
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(0, AppGrid.touchTarget),
+                  textStyle: AppText.accent.copyWith(
+                    fontFamily: AppText.family,
+                  ),
+                ),
+                child: Text(time?.format(context) ?? 'Any time'),
+              ),
+              if (time != null)
+                Transform.translate(
+                  // The icon has 12 of empty space around it.
+                  offset: const Offset(12, 0),
+                  child: IconButton(
+                    tooltip: 'Any time',
+                    onPressed: () {
+                      Haptics.press();
+                      setState(() => _time = null);
+                    },
+                    color: AppColors.textMuted,
+                    iconSize: 24,
+                    icon: const Icon(Icons.cancel_rounded),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        TimeDial(
+          time: time,
+          restingTime: restingTime,
+          onChanged: (time) => setState(() => _time = time),
+        ),
+      ],
+    );
+  }
+
+  Widget _saveKey() {
+    return SizedBox(
+      height: 64,
+      child: KeyButton(
+        onTap: _save,
+        style: SurfaceStyle.violetKey,
+        radius: 22,
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 24),
+          child: Row(
+            children: [
+              Expanded(child: Text('Save task', style: AppText.heading)),
+              Icon(Icons.check_rounded, size: 28),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
-class _Choice extends StatelessWidget {
-  const _Choice({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
+// The name of a section on the left, and what is chosen in it on the right.
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text, {required this.value});
 
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
+  final String text;
+  final Widget value;
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(14);
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: Material(
-        color: selected ? AppColors.primary : AppColors.card,
-        shape: RoundedRectangleBorder(
-          borderRadius: radius,
-          side: BorderSide(
-            color: selected ? AppColors.primary : AppColors.line,
-          ),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: radius,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: AppGrid.touchTarget),
+      child: Row(
+        children: [
+          Expanded(
             child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppText.heading,
+              text,
+              style: AppText.accent.copyWith(color: AppColors.text),
             ),
           ),
-        ),
+          value,
+        ],
       ),
     );
   }

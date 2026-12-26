@@ -1,0 +1,766 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../models/task.dart';
+import '../theme/app_theme.dart';
+import '../utils/date_labels.dart';
+import '../utils/haptics.dart';
+import 'key_button.dart';
+import 'spring.dart';
+import 'strike_text.dart';
+import 'surface.dart';
+import 'task_actions.dart';
+import 'task_check.dart';
+
+// The tasks as a pile of cards. The next one lies in front, with its title in
+// large type. The others look out from below it, and come to the front when you
+// tap them.
+class TaskPile extends StatefulWidget {
+  const TaskPile({
+    super.key,
+    required this.tasks,
+    required this.now,
+    required this.hasTasks,
+    required this.onAdd,
+    required this.onSeeAll,
+  });
+
+  // What still has to be done, starting with the nearest deadline.
+  final List<Task> tasks;
+  final DateTime now;
+
+  // Whether there are any tasks at all, finished ones included.
+  final bool hasTasks;
+  final VoidCallback onAdd;
+  final VoidCallback onSeeAll;
+
+  @override
+  State<TaskPile> createState() => _TaskPileState();
+}
+
+class _TaskPileState extends State<TaskPile>
+    with SingleTickerProviderStateMixin {
+  static const _maxCards = 5;
+
+  late final AnimationController _leave;
+
+  // The task you pulled to the front, if it isn't simply the next one.
+  int? _pulledId;
+
+  // The card that was in front, on its way out.
+  Task? _leaving;
+
+  // Cards that were not there before, which slide in.
+  Set<int> _added = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _leave =
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 380),
+        )..addStatusListener((status) {
+          if (status.isCompleted) setState(() => _leaving = null);
+        });
+  }
+
+  Task? _frontOf(List<Task> tasks) =>
+      tasks.where((task) => task.id == _pulledId).firstOrNull ??
+      tasks.firstOrNull;
+
+  @override
+  void didUpdateWidget(TaskPile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final before = {for (final task in oldWidget.tasks) task.id};
+    final now = {for (final task in widget.tasks) task.id};
+    _added = now.difference(before);
+
+    final front = _frontOf(oldWidget.tasks);
+    if (front != null && !now.contains(front.id)) {
+      _pulledId = null;
+      if (TickerMode.valuesOf(context).enabled) {
+        _leaving = front;
+        _leave.forward(from: 0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _leave.dispose();
+    super.dispose();
+  }
+
+  void _pullToFront(Task task) {
+    Haptics.tick();
+    setState(() {
+      _pulledId = task.id;
+      _added = const {};
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final front = _frontOf(widget.tasks);
+    final behind = [
+      for (final task in widget.tasks)
+        if (task != front) task,
+    ];
+    // When not every task fits, the last card says how many are left.
+    final isFull = behind.length > _maxCards - 1;
+    final shown = isFull ? behind.sublist(0, _maxCards - 2) : behind;
+    final left = behind.length - shown.length;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final layout = _PileLayout.of(context, constraints.maxWidth);
+        final face = layout.front(front?.title ?? _emptyTitle);
+        // The keys all have the same type. A card is only recognized by an equal
+        // key of that type, and otherwise it would jump instead of move.
+        final cards = <Widget>[
+          _PileCard(
+            key: ValueKey<Object>(front?.id ?? 'empty'),
+            cardsInFront: 0,
+            height: face.height,
+            startHeight: face.height,
+            slidesIn: _added.contains(front?.id),
+            isPulled: front != null && front.id == _pulledId,
+            front: front == null
+                ? _EmptyFace(
+                    title: _emptyTitle,
+                    note: widget.hasTasks
+                        ? 'Nothing is waiting for you'
+                        : 'Add the first thing on your mind',
+                    face: face,
+                    onAdd: widget.onAdd,
+                  )
+                : _TaskFace(task: front, now: widget.now, face: face),
+            back: front == null
+                ? null
+                : _TaskEdge(task: front, now: widget.now),
+            edgeHeight: layout.edge,
+          ),
+          for (final (i, task) in shown.indexed)
+            _PileCard(
+              key: ValueKey<Object>(task.id),
+              cardsInFront: i + 1,
+              height: face.height + (i + 1) * layout.edge,
+              // A new card comes out from behind the one in front of it.
+              startHeight: _added.contains(task.id)
+                  ? face.height + i * layout.edge
+                  : null,
+              front: _TaskFace(
+                task: task,
+                now: widget.now,
+                face: layout.front(task.title),
+              ),
+              back: _TaskEdge(
+                task: task,
+                now: widget.now,
+                onTap: () => _pullToFront(task),
+              ),
+              edgeHeight: layout.edge,
+            ),
+          if (isFull)
+            _PileCard(
+              key: const ValueKey<Object>('left'),
+              cardsInFront: shown.length + 1,
+              height: face.height + (shown.length + 1) * layout.edge,
+              back: _MoreEdge(count: left, onTap: widget.onSeeAll),
+              edgeHeight: layout.edge,
+            ),
+          // An empty pile still shows where the other cards will be.
+          if (widget.tasks.isEmpty)
+            for (var i = 1; i <= 2; i++)
+              _PileCard(
+                key: ValueKey<Object>('blank $i'),
+                cardsInFront: i,
+                height: face.height + i * layout.edge * 0.45,
+                edgeHeight: layout.edge,
+              ),
+        ];
+        final leaving = _leaving;
+
+        return Spring(
+          value: _heightOf(cards.last),
+          builder: (context, height) => SizedBox(
+            height: math.max(0, height),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                ...cards.reversed,
+                if (leaving != null)
+                  _LeavingCard(
+                    key: ValueKey('leaving ${leaving.id}'),
+                    animation: _leave,
+                    height: layout.front(leaving.title).height,
+                    child: _TaskFace(
+                      task: leaving.copyWith(isDone: true),
+                      now: widget.now,
+                      face: layout.front(leaving.title),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  String get _emptyTitle => widget.hasTasks ? 'All done' : 'Nothing yet';
+
+  static double _heightOf(Widget card) => (card as _PileCard).height;
+}
+
+// The sizes that depend on the width of the pile and on the text size setting.
+class _PileLayout {
+  const _PileLayout(this.width, this.scaler, this.edge);
+
+  factory _PileLayout.of(BuildContext context, double width) {
+    // The type is large already, so it follows the text size setting only up
+    // to a point.
+    final scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3);
+    double lineOf(TextStyle style) =>
+        scaler.scale(style.fontSize!) * style.height!;
+    return _PileLayout(
+      width,
+      scaler,
+      lineOf(AppText.title) + 2 + lineOf(AppText.caption) + 28,
+    );
+  }
+
+  final double width;
+  final TextScaler scaler;
+
+  // How much of a card is visible below the one in front of it.
+  final double edge;
+
+  _Face front(String title) => _Face.of(
+    title,
+    width: width - AppGrid.cardPadding * 2 - 2,
+    scaler: scaler,
+  );
+}
+
+// The front of a card, with its title as large as it can be without splitting
+// a word or running over too many lines.
+class _Face {
+  const _Face(this.style, this.maxLines, this.scaler, this.height);
+
+  factory _Face.of(
+    String title, {
+    required double width,
+    required TextScaler scaler,
+  }) {
+    late TextStyle style;
+    late int maxLines;
+    late double textHeight;
+    for (final (size, lines) in const [(52.0, 2), (44.0, 3), (34.0, 4)]) {
+      style = AppText.display(size);
+      maxLines = lines;
+      final painter = TextPainter(
+        text: TextSpan(text: title, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: maxLines,
+        ellipsis: '\u2026',
+      )..layout(maxWidth: width);
+      textHeight = painter.height;
+      final fits =
+          !painter.didExceedMaxLines && painter.minIntrinsicWidth <= width;
+      painter.dispose();
+      if (fits) break;
+    }
+    final captionHeight =
+        scaler.scale(AppText.accent.fontSize!) * AppText.accent.height!;
+    return _Face(
+      style,
+      maxLines,
+      scaler,
+      _above +
+          captionHeight +
+          _aboveTitle +
+          textHeight +
+          _belowTitle +
+          keySize.height +
+          _below,
+    );
+  }
+
+  static const _above = 22.0;
+  static const _aboveTitle = 12.0;
+  static const _belowTitle = 28.0;
+  static const _below = 22.0;
+  static const keySize = Size(86, 60);
+
+  final TextStyle style;
+  final int maxLines;
+  final TextScaler scaler;
+  final double height;
+}
+
+// One card. It reaches from the top of the pile down to its own edge, so there
+// is never a hole when a card in between is gone.
+class _PileCard extends StatefulWidget {
+  const _PileCard({
+    super.key,
+    required this.cardsInFront,
+    required this.height,
+    this.startHeight,
+    this.slidesIn = false,
+    this.isPulled = false,
+    this.front,
+    this.back,
+    required this.edgeHeight,
+  });
+
+  static const radius = 30.0;
+
+  final int cardsInFront;
+  final double height;
+  final double? startHeight;
+  final bool slidesIn;
+
+  // Whether you tapped this card to bring it to the front.
+  final bool isPulled;
+
+  // What the card shows when it is in front, and what it shows at its edge
+  // when it isn't.
+  final Widget? front;
+  final Widget? back;
+  final double edgeHeight;
+
+  @override
+  State<_PileCard> createState() => _PileCardState();
+}
+
+class _PileCardState extends State<_PileCard>
+    with SingleTickerProviderStateMixin {
+  // Runs while a pulled card slides up over the others. It starts with the
+  // part that you could see already, so nothing is covered all of a sudden.
+  late final _lift = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 340),
+    value: 1,
+  );
+  double _liftFrom = 0;
+
+  @override
+  void didUpdateWidget(_PileCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.isPulled || oldWidget.isPulled) return;
+    if (MediaQuery.disableAnimationsOf(context)) return;
+    _liftFrom = oldWidget.height - oldWidget.edgeHeight;
+    _lift.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _lift.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    return Positioned.fill(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: widget.slidesIn && !still ? 1 : 0, end: 0),
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOutCubic,
+        builder: (context, away, child) => Transform.translate(
+          offset: Offset(away * 420, 0),
+          child: Opacity(opacity: 1 - away, child: child),
+        ),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Spring(
+            value: widget.height,
+            from: widget.startHeight,
+            builder: (context, height) => SizedBox(
+              height: math.max(0, height),
+              child: AnimatedBuilder(
+                animation: _lift,
+                builder: (context, surface) {
+                  final lifted = Curves.easeOutCubic.transform(_lift.value);
+                  final top = _liftFrom * (1 - lifted);
+                  return Padding(
+                    padding: EdgeInsets.only(top: math.min(top, height)),
+                    child: surface,
+                  );
+                },
+                child: _surface(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _surface() {
+    final front = widget.front;
+    final back = widget.back;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: widget.cardsInFront.toDouble()),
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOut,
+      builder: (context, depth, _) {
+        final inFront = (1 - depth).clamp(0.0, 1.0);
+        final style = depth <= 1
+            ? SurfaceStyle.lerp(
+                SurfaceStyle.front,
+                SurfaceStyle.behind(1),
+                depth,
+              )
+            : SurfaceStyle.lerp(
+                SurfaceStyle.behind(depth.floor()),
+                SurfaceStyle.behind(depth.ceil()),
+                depth - depth.floor(),
+              );
+        // One side fades out before the other fades in.
+        final frontOpacity = ((inFront - 0.4) / 0.6).clamp(0.0, 1.0);
+        final backOpacity = (1 - inFront / 0.4).clamp(0.0, 1.0);
+        return Surface(
+          style: style,
+          radius: _PileCard.radius,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(_PileCard.radius),
+            child: Stack(
+              children: [
+                if (front != null && frontOpacity > 0)
+                  Positioned.fill(
+                    key: const ValueKey('front'),
+                    child: Opacity(opacity: frontOpacity, child: front),
+                  ),
+                if (back != null && backOpacity > 0)
+                  Positioned(
+                    key: const ValueKey('back'),
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: widget.edgeHeight,
+                    child: Opacity(opacity: backOpacity, child: back),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+// The front card after its task is finished. It is thrown off the pile.
+class _LeavingCard extends StatelessWidget {
+  const _LeavingCard({
+    super.key,
+    required this.animation,
+    required this.height,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final double height;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      left: 0,
+      right: 0,
+      top: 0,
+      height: height,
+      child: IgnorePointer(
+        child: ExcludeSemantics(
+          child: AnimatedBuilder(
+            animation: animation,
+            builder: (context, child) {
+              final gone = Curves.easeInCubic.transform(animation.value);
+              return Transform.translate(
+                offset: Offset(gone * 460, gone * -20),
+                child: Transform.rotate(
+                  angle: gone * 0.14,
+                  child: Opacity(opacity: 1 - gone * 0.6, child: child),
+                ),
+              );
+            },
+            child: Surface(
+              style: SurfaceStyle.front,
+              radius: _PileCard.radius,
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// The front of a card with a task on it.
+class _TaskFace extends StatelessWidget {
+  const _TaskFace({required this.task, required this.now, required this.face});
+
+  final Task task;
+  final DateTime now;
+  final _Face face;
+
+  @override
+  Widget build(BuildContext context) {
+    // The marker waits in front of the title, between the text and the edge.
+    const lead = 13.0;
+    return TaskGestures(
+      task: task,
+      offerUndo: true,
+      canDelete: false,
+      builder: (context, strike, toggle) => _FaceLayout(
+        face: face,
+        caption: dueLabel(context, task, now),
+        isOverdue: task.isOverdue(now),
+        title: StrikeText(
+          task.title,
+          strike: strike,
+          style: face.style,
+          maxLines: face.maxLines,
+          textScaler: face.scaler,
+          lead: lead,
+          showMarker: true,
+          gapColor: const Color(0xFF29276A),
+        ),
+        note: 'Drag across to finish',
+        action: KeyButton(
+          onTap: toggle,
+          style: SurfaceStyle.violetKey,
+          radius: 20,
+          tooltip: 'Mark as done',
+          child: const Icon(Icons.check_rounded, size: 32),
+        ),
+      ),
+    );
+  }
+}
+
+// The front of the pile when there is nothing left to do.
+class _EmptyFace extends StatelessWidget {
+  const _EmptyFace({
+    required this.title,
+    required this.note,
+    required this.face,
+    required this.onAdd,
+  });
+
+  final String title;
+  final String note;
+  final _Face face;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) => _FaceLayout(
+    face: face,
+    title: Text(
+      title,
+      style: face.style,
+      maxLines: face.maxLines,
+      textScaler: face.scaler,
+    ),
+    note: note,
+    action: KeyButton(
+      onTap: onAdd,
+      style: SurfaceStyle.violetKey,
+      radius: 20,
+      tooltip: 'Add a task',
+      child: const Icon(Icons.add_rounded, size: 32),
+    ),
+  );
+}
+
+class _FaceLayout extends StatelessWidget {
+  const _FaceLayout({
+    required this.face,
+    this.caption = '',
+    this.isOverdue = false,
+    required this.title,
+    required this.note,
+    required this.action,
+  });
+
+  final _Face face;
+  final String caption;
+  final bool isOverdue;
+  final Widget title;
+  final String note;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) {
+    return OverflowBox(
+      alignment: Alignment.topCenter,
+      minHeight: face.height,
+      maxHeight: face.height,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppGrid.cardPadding + 2,
+          _Face._above,
+          AppGrid.cardPadding,
+          _Face._below,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              caption,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textScaler: face.scaler,
+              style: isOverdue
+                  ? AppText.accent.copyWith(color: AppColors.dangerText)
+                  : AppText.accent,
+            ),
+            const SizedBox(height: _Face._aboveTitle),
+            title,
+            const Spacer(),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    note,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textScaler: face.scaler,
+                    style: AppText.caption,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                SizedBox.fromSize(size: _Face.keySize, child: action),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// The part of a card that looks out from below the one in front of it.
+class _TaskEdge extends StatelessWidget {
+  const _TaskEdge({required this.task, required this.now, this.onTap});
+
+  final Task task;
+  final DateTime now;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.3,
+      child: TaskGestures(
+        task: task,
+        offerUndo: true,
+        builder: (context, strike, toggle) => Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                container: true,
+                button: true,
+                hint: 'Brings this task to the front',
+                child: InkWell(
+                  onTap: onTap,
+                  child: Container(
+                    height: double.infinity,
+                    alignment: Alignment.centerLeft,
+                    padding: const EdgeInsets.only(
+                      left: AppGrid.cardPadding + 2,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        StrikeText(
+                          task.title,
+                          strike: strike,
+                          style: AppText.title,
+                          maxLines: 1,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          dueLabel(context, task, now),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: task.isOverdue(now)
+                              ? AppText.caption.copyWith(
+                                  color: AppColors.dangerText,
+                                )
+                              : AppText.caption,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            TaskCheck(
+              title: task.title,
+              isDone: task.isDone,
+              strike: strike,
+              onTap: toggle,
+            ),
+            const SizedBox(width: AppGrid.cardPadding - TaskCheck.inset),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// The last card, when there are more tasks than the pile can show.
+class _MoreEdge extends StatelessWidget {
+  const _MoreEdge({required this.count, required this.onTap});
+
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      button: true,
+      child: InkWell(
+        onTap: () {
+          Haptics.press();
+          onTap();
+        },
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppGrid.cardPadding + 2,
+            0,
+            AppGrid.cardPadding,
+            0,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'See $count more',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textScaler: MediaQuery.textScalerOf(
+                    context,
+                  ).clamp(maxScaleFactor: 1.3),
+                  style: AppText.title.copyWith(color: AppColors.accentText),
+                ),
+              ),
+              const Icon(
+                Icons.arrow_forward_rounded,
+                color: AppColors.accentText,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

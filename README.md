@@ -2,14 +2,14 @@
 
 A simple, modern task manager built with Flutter and Provider.
 
-![Welcome, Today, and Week screens](docs/preview.png)
+![Welcome, Today, Week, and New task screens](docs/preview.png)
 
 ## Features
 
-- **Today:** the one task to do next, in large type, and what comes after it. The bar at the top fills up as you finish today's tasks.
-- **All:** every task, grouped into overdue, today, coming up, no date, and done. Swipe left or tap the bin to delete a task, and tap **Undo** if you change your mind.
-- **Week:** seven days on one page. Tap a day to open it and see its tasks by time.
-- **New task:** a title, with an optional date and time. When you add a task from the Week tab, it starts on the day that is open there.
+- **Today:** a pile of cards with the next task in front. Drag across its title to cross it out, or tap the check. Tap another card to bring it to the front.
+- **Week:** how full each day is. Every block is a task: filled when it is done, outlined when it isn't, and red when it is overdue. Tap a day, or slide over the days, to see the tasks.
+- **All:** every task, grouped into overdue, today, coming up, and no date. Finished tasks have their own side. Swipe left or tap the bin to delete a task, and tap **Undo** if you change your mind.
+- **New task:** a title, with an optional day and time. Pull the dial to set the time in steps of 15 minutes. When you add a task from the Week tab, it starts on the day that is open there.
 
 Tasks are kept in memory only, so the list is empty again each time the app restarts.
 
@@ -24,7 +24,7 @@ flutter pub get
 flutter run
 ```
 
-To choose a device, list them with `flutter devices`, then run for example `flutter run -d chrome`.
+To choose a device, list them with `flutter devices`, then run for example `flutter run -d chrome`. You can only feel the vibrations on a real phone.
 
 If VS Code shows hundreds of errors such as `Undefined name 'Colors'`, run `flutter pub get`, then press Ctrl+Shift+P and choose **Dart: Restart Analysis Server**.
 
@@ -44,20 +44,35 @@ lib/
   main.dart         Starts the app and provides TaskProvider to every screen
   models/           Task, and the groups used by the list
   providers/        TaskProvider, which holds the tasks and notifies the UI
-  screens/          Welcome, Today, All, Week, and New task
+  screens/          Welcome, Today, Week, All, and New task
   theme/            Colors, text styles, and the alignment grid
-  utils/            Date labels
-  widgets/          Backdrop, page column, ruled sheet, buttons, and task rows
+  utils/            Date labels and vibrations
+  widgets/          Dock, task pile, day sheet, time dial, and their parts
 assets/fonts/       Bricolage Grotesque font files
 test/               Widget and logic tests
 ```
 
 ## Design rules
 
-- **One column:** every screen sits in a `PageColumn`. Words start on its left margin, and controls end on its right margin.
+- **One column:** every screen sits in a `PageColumn`, and so does the `Dock` at the bottom. Words start on the left margin, and controls end on the right margin.
 - **Dark pages, violet accents:** pages are dark navy with an indigo light in the top-left corner. Violet is kept for buttons, checks, and whatever is open or selected.
-- **Ruled lines:** in a `RuledSheet`, the height of every row is a multiple of `pitch`, so the text stands on the lines.
-- **Crossing out:** a finished task fades, and a violet line is drawn through it with `CrossOutText`.
+- **Lit from above:** cards, keys, and the dock are drawn by `Surface`, with a bright rim at the top and a shadow below. A `KeyButton` goes down when you press it.
+- **Crossing out:** `CrossOut` follows your finger and `StrikeText` draws the line. If you let go past halfway, the line finishes by itself.
+- **Motion:** parts that you can interrupt move with a `Spring`, which carries on from where it is. Movements are skipped when the phone is set to reduce motion.
+
+## Vibrations
+
+Every vibration comes from `Haptics` in `lib/utils/haptics.dart`, so the same action always feels the same.
+
+| Method | When |
+| --- | --- |
+| `tick` | Another tab, day, or quarter of an hour goes by |
+| `press` | A key goes down, or a drag has gone far enough to let go |
+| `success` | A task is finished or saved |
+| `remove` | A task is deleted |
+| `error` | The title is missing |
+
+They follow the touch feedback setting of the phone and need no permission. On Android, `success` and `error` need version 11 or newer.
 
 ## How the state works
 

@@ -16,16 +16,19 @@ String weekday(DateTime date) => weekdayNames[date.weekday - 1];
 
 String shortWeekday(DateTime date) => weekday(date).substring(0, 3);
 
+String shortMonth(DateTime date) => monthNames[date.month - 1].substring(0, 3);
+
 // "Dec 25", with the year added when it isn't the current one.
 String shortDate(DateTime date, DateTime now) =>
-    '${monthNames[date.month - 1].substring(0, 3)} ${date.day}'
+    '${shortMonth(date)} ${date.day}'
     '${date.year == now.year ? '' : ', ${date.year}'}';
 
 // Compared in UTC so a daylight saving change can't shorten a day.
-int daysBetween(DateTime from, DateTime to) =>
-    DateTime.utc(to.year, to.month, to.day)
-        .difference(DateTime.utc(from.year, from.month, from.day))
-        .inDays;
+int daysBetween(DateTime from, DateTime to) => DateTime.utc(
+  to.year,
+  to.month,
+  to.day,
+).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
 
 // "Today", "Tomorrow", "Yesterday", or a short date such as "Fri, Dec 25".
 String relativeDay(DateTime date, DateTime now) =>

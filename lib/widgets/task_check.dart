@@ -1,29 +1,36 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'strike_text.dart';
 
-// A round checkbox with a full 48px touch target.
+// A round checkbox with a full 48px touch target. Its ring closes along with
+// the line through the task.
 class TaskCheck extends StatelessWidget {
   const TaskCheck({
     super.key,
     required this.title,
     required this.isDone,
+    required this.strike,
     required this.onTap,
   });
 
   static const _size = 28.0;
 
-  // The right margin for a row that ends in a check, so that the circle, and
-  // not the empty space around it, lines up with the grid.
-  static const rowEnd = AppGrid.margin - (AppGrid.touchTarget - _size) / 2;
+  // The empty space on each side of the circle. A row that ends in a check
+  // leaves it out of its margin, so that the circle is what lines up.
+  static const inset = (AppGrid.touchTarget - _size) / 2;
 
   final String title;
   final bool isDone;
+  final Strike strike;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
+      container: true,
       label: 'Mark "$title" as done',
       checked: isDone,
       child: InkResponse(
@@ -32,32 +39,68 @@ class TaskCheck extends StatelessWidget {
         child: SizedBox.square(
           dimension: AppGrid.touchTarget,
           child: Center(
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOut,
-              width: _size,
-              height: _size,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.primary.withValues(alpha: isDone ? 1 : 0),
-                border: Border.all(
-                  color: isDone
-                      ? AppColors.primary
-                      : Colors.white.withValues(alpha: 0.45),
-                  width: 2,
-                ),
-              ),
-              child: isDone
-                  ? const Icon(
-                      Icons.check_rounded,
-                      size: 18,
-                      color: Colors.white,
-                    )
-                  : null,
+            child: CustomPaint(
+              size: const Size.square(_size),
+              painter: _CheckPainter(strike.line),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+class _CheckPainter extends CustomPainter {
+  _CheckPainter(this.line) : super(repaint: line);
+
+  final Animation<double> line;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = Offset.zero & size;
+    final ring = box.deflate(1);
+    final center = box.center;
+    final progress = line.value;
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawOval(ring, stroke..color = AppColors.outline);
+    if (progress == 0) return;
+    canvas.drawArc(
+      ring,
+      -math.pi / 2,
+      math.pi * 2 * progress,
+      false,
+      stroke..color = AppColors.primaryLight,
+    );
+
+    // Near the end the circle fills up and gets its check mark.
+    final filled = ((progress - 0.7) / 0.3).clamp(0.0, 1.0);
+    if (filled == 0) return;
+    canvas.drawCircle(
+      center,
+      size.width / 2 * Curves.easeOut.transform(filled),
+      Paint()..color = AppColors.primary,
+    );
+    canvas
+      ..save()
+      ..translate(center.dx, center.dy)
+      ..scale(filled)
+      ..drawPath(
+        Path()
+          ..moveTo(-5.5, 0.5)
+          ..lineTo(-1.7, 4.3)
+          ..lineTo(5.7, -3.9),
+        stroke
+          ..color = Colors.white
+          ..strokeWidth = 2.6
+          ..strokeJoin = StrokeJoin.round,
+      )
+      ..restore();
+  }
+
+  @override
+  bool shouldRepaint(_CheckPainter oldDelegate) => line != oldDelegate.line;
 }

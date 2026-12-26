@@ -101,5 +101,5 @@ flutter:
           weight: 700
     - family: Bricolage Grotesque Display
       fonts:
-        - asset: assets/fonts/BricolageGrotesqueDisplay-ExtraBold.ttf
-          weight: 800
+        - asset: assets/fonts/BricolageGrotesqueDisplay-Bold.ttf
+          weight: 700

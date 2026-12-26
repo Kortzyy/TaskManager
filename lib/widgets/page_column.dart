@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
@@ -8,16 +10,18 @@ class PageColumn extends StatelessWidget {
   const PageColumn({
     super.key,
     required this.child,
-    this.start = AppGrid.margin,
-    this.end = AppGrid.margin,
+    this.margin = AppGrid.margin,
   });
 
   final Widget child;
+  final double margin;
 
-  // The margins. A control whose touch target is larger than the part you see
-  // needs a smaller margin, so that the visible part still lines up.
-  final double start;
-  final double end;
+  // The space on either side of the column, for a part of a page that has to
+  // leave it free by itself.
+  static double sideOf(BuildContext context) {
+    final spare = MediaQuery.sizeOf(context).width - AppGrid.columnWidth;
+    return math.max(0, spare / 2) + AppGrid.margin;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,7 +31,7 @@ class PageColumn extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: AppGrid.columnWidth),
         child: Container(
           width: double.infinity,
-          padding: EdgeInsets.only(left: start, right: end),
+          padding: EdgeInsets.symmetric(horizontal: margin),
           child: child,
         ),
       ),
@@ -35,11 +39,45 @@ class PageColumn extends StatelessWidget {
   }
 }
 
-// A hairline from margin to margin.
-class ColumnLine extends StatelessWidget {
-  const ColumnLine({super.key});
+// The title of a tab, at the same height on every one of them, with room for
+// something on its right.
+class PageTitle extends StatelessWidget {
+  const PageTitle(this.text, {super.key, this.heroTag, this.trailing});
+
+  static const size = 46.0;
+
+  final String text;
+  final Object? heroTag;
+  final Widget? trailing;
 
   @override
-  Widget build(BuildContext context) =>
-      PageColumn(child: Container(height: 1, color: AppColors.line));
+  Widget build(BuildContext context) {
+    final title = Text(text, maxLines: 1, style: AppText.display(size));
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 56),
+      child: Row(
+        children: [
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Semantics(
+                header: true,
+                child: heroTag == null
+                    ? title
+                    : Hero(
+                        tag: heroTag!,
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: title,
+                        ),
+                      ),
+              ),
+            ),
+          ),
+          if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+        ],
+      ),
+    );
+  }
 }

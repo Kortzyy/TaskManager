@@ -6,6 +6,7 @@ import 'package:task_manager/main.dart';
 import 'package:task_manager/models/task.dart';
 import 'package:task_manager/providers/task_provider.dart';
 import 'package:task_manager/utils/date_labels.dart';
+import 'package:task_manager/widgets/time_dial.dart';
 
 void main() {
   // Without the app's own fonts, tests draw every letter as a wide square, and
@@ -18,7 +19,7 @@ void main() {
         'BricolageGrotesque-SemiBold',
         'BricolageGrotesque-Bold',
       ],
-      'Bricolage Grotesque Display': ['BricolageGrotesqueDisplay-ExtraBold'],
+      'Bricolage Grotesque Display': ['BricolageGrotesqueDisplay-Bold'],
     };
     for (final MapEntry(key: family, value: files) in fonts.entries) {
       final loader = FontLoader(family);
@@ -49,10 +50,26 @@ void main() {
       ChangeNotifierProvider.value(value: provider, child: const MyApp()),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Start my list'));
-    await tester.tap(find.text('Start my list'));
+    await tester.ensureVisible(find.text('Start today'));
+    await tester.tap(find.text('Start today'));
     await tester.pumpAndSettle();
     return provider;
+  }
+
+  // Everything the phone was asked to vibrate, such as "selectionClick".
+  List<String> recordHaptics(WidgetTester tester) {
+    final felt = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'HapticFeedback.vibrate') {
+        felt.add('${call.arguments}'.split('.').last);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    return felt;
   }
 
   Future<void> openTab(WidgetTester tester, String name) async {
@@ -68,6 +85,36 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  // The card in front is the only one with a check key.
+  Finder inFront(String title) => find.descendant(
+    of: find.ancestor(
+      of: find.byTooltip('Mark as done'),
+      matching: find.byType(Column),
+    ),
+    matching: find.text(title),
+  );
+
+  testWidgets('dragging across "Someday" opens the app', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final felt = recordHaptics(tester);
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => TaskProvider(),
+        child: const MyApp(),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.drag(find.text('Someday'), const Offset(260, 0));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Someday'), findsNothing);
+    expect(find.text('Nothing yet'), findsOneWidget);
+    expect(felt.last, 'successNotification');
+  });
+
   testWidgets('adds a task and shows it on every tab', (tester) async {
     final provider = await openApp(tester);
     expect(find.text('Nothing yet'), findsOneWidget);
@@ -76,39 +123,111 @@ void main() {
 
     expect(provider.tasks.single.title, 'Buy groceries');
     expect(find.text('0 of 1 done'), findsOneWidget);
-    // A screen reader has to find the button by itself, not as part of the text.
-    expect(find.bySemanticsLabel('Mark as done'), findsOneWidget);
     for (final tab in ['Today', 'All', 'Week']) {
       await openTab(tester, tab);
       expect(find.text('Buy groceries'), findsOneWidget, reason: tab);
     }
   });
 
+  testWidgets('a screen reader finds the buttons by themselves', (
+    tester,
+  ) async {
+    final provider = await openApp(tester);
+    provider.addTask('Buy groceries');
+    await tester.pumpAndSettle();
+    for (final name in ['Mark as done', 'Add task']) {
+      expect(
+        tester.getSemantics(find.byTooltip(name)),
+        isSemantics(tooltip: name, isButton: true, hasTapAction: true),
+      );
+    }
+    await openTab(tester, 'All');
+    expect(
+      tester.getSemantics(
+        find.bySemanticsLabel('Mark "Buy groceries" as done'),
+      ),
+      isSemantics(hasCheckedState: true, hasTapAction: true),
+    );
+  });
+
   testWidgets('does not save a task without a title', (tester) async {
     final provider = await openApp(tester);
+    final felt = recordHaptics(tester);
     await addTask(tester, '   ');
 
     expect(find.text('Write down what it is first'), findsOneWidget);
     expect(tester.testTextInput.isVisible, isTrue);
     expect(provider.tasks, isEmpty);
+    expect(felt.last, 'errorNotification');
   });
 
-  testWidgets('finishing the next task brings up the one after it, with undo',
-      (tester) async {
+  testWidgets('finishing the next task brings up the one after it, with undo', (
+    tester,
+  ) async {
     final provider = await openApp(tester, animations: true);
     provider
       ..addTask('First')
       ..addTask('Second');
     await tester.pumpAndSettle();
+    expect(inFront('First'), findsOneWidget);
 
-    await tester.tap(find.text('Mark as done'));
+    await tester.tap(find.byTooltip('Mark as done'));
     await tester.pumpAndSettle();
     expect(provider.pending.map((t) => t.title), ['Second']);
     expect(find.text('First'), findsNothing);
+    expect(inFront('Second'), findsOneWidget);
 
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
     expect(provider.pending.map((t) => t.title), ['First', 'Second']);
+    expect(inFront('First'), findsOneWidget);
+  });
+
+  testWidgets('dragging past halfway crosses a task out', (tester) async {
+    final provider = await openApp(tester, animations: true);
+    provider.addTask('Finish project report');
+    await tester.pumpAndSettle();
+    final felt = recordHaptics(tester);
+    final title = find.text('Finish project report');
+    final start = tester.getTopLeft(title) + const Offset(10, 20);
+
+    // Letting go too early leaves the task as it was.
+    await tester.dragFrom(start, const Offset(90, 0));
+    await tester.pumpAndSettle();
+    expect(provider.pending, hasLength(1));
+    expect(felt, isNot(contains('successNotification')));
+
+    felt.clear();
+    await tester.dragFrom(start, const Offset(220, 0));
+    await tester.pumpAndSettle();
+    expect(provider.pending, isEmpty);
+    expect(find.text('All done'), findsOneWidget);
+    // One click at halfway, and a confirmation at the end.
+    expect(felt.where((it) => it == 'lightImpact'), hasLength(1));
+    expect(felt.last, 'successNotification');
+  });
+
+  testWidgets('tapping a card brings it to the front', (tester) async {
+    final provider = await openApp(tester, animations: true);
+    for (var i = 1; i <= 7; i++) {
+      provider.addTask('Task $i');
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('See 3 more'), findsOneWidget);
+
+    await tester.tap(find.text('Task 3'));
+    await tester.pumpAndSettle();
+    expect(inFront('Task 3'), findsOneWidget);
+
+    // Then the next one in line follows again.
+    await tester.tap(find.byTooltip('Mark as done'));
+    await tester.pumpAndSettle();
+    expect(provider.tasks.singleWhere((t) => t.isDone).title, 'Task 3');
+    expect(inFront('Task 1'), findsOneWidget);
+
+    await tester.tap(find.text('See 2 more'));
+    await tester.pumpAndSettle();
+    expect(find.text('All tasks'), findsOneWidget);
   });
 
   testWidgets('deletes a task and brings it back with Undo', (tester) async {
@@ -117,10 +236,12 @@ void main() {
       ..addTask('First')
       ..addTask('Second');
     await openTab(tester, 'All');
+    final felt = recordHaptics(tester);
 
     await tester.tap(find.byTooltip('Delete "First"'));
     await tester.pumpAndSettle();
     expect(provider.tasks.map((t) => t.title), ['Second']);
+    expect(felt, ['mediumImpact']);
 
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
@@ -132,7 +253,7 @@ void main() {
     provider.addTask('Only');
     await openTab(tester, 'All');
 
-    await tester.drag(find.text('Only'), const Offset(-400, 0));
+    await tester.drag(find.text('Only'), const Offset(-300, 0));
     await tester.pumpAndSettle();
     expect(provider.tasks, isEmpty);
 
@@ -141,8 +262,28 @@ void main() {
     expect(find.text('Only'), findsOneWidget);
   });
 
-  testWidgets('a task added from the Week tab uses the day that is open',
-      (tester) async {
+  testWidgets('a finished task moves to Done and can be reopened there', (
+    tester,
+  ) async {
+    final provider = await openApp(tester);
+    provider.addTask('Only');
+    await openTab(tester, 'All');
+
+    await tester.tap(find.bySemanticsLabel('Mark "Only" as done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing to do. Tap + to add a task.'), findsOneWidget);
+
+    await tester.tap(find.textContaining('Done  '));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Mark "Only" as done'));
+    await tester.pumpAndSettle();
+    expect(provider.pending, hasLength(1));
+    expect(find.text('Finished tasks will show up here.'), findsOneWidget);
+  });
+
+  testWidgets('a task added from the Week tab uses the day that is open', (
+    tester,
+  ) async {
     final provider = await openApp(tester);
     await openTab(tester, 'Week');
     await tester.tap(find.byTooltip('Next week'));
@@ -158,10 +299,87 @@ void main() {
     // Back to this week, where the task is no longer shown.
     await openTab(tester, 'Today');
     await openTab(tester, 'Week');
-    await tester.tap(find.byTooltip('Previous week'));
+    await tester.tap(find.text('Back to today'));
     await tester.pumpAndSettle();
     expect(find.text('This week'), findsOneWidget);
     expect(find.text('Dentist'), findsNothing);
+  });
+
+  testWidgets('sliding over the days opens them', (tester) async {
+    final provider = await openApp(tester);
+    final start = startOfWeek(DateTime.now(), 0);
+    provider
+      ..addTask('On the first day', date: start)
+      ..addTask('On the last day', date: addDays(start, 6));
+    await openTab(tester, 'Week');
+    final felt = recordHaptics(tester);
+
+    // The seven days share the width between the margins of 24.
+    final days = tester.getCenter(find.text('Sun')).dy;
+    final finger = await tester.startGesture(Offset(195, days));
+    await finger.moveTo(Offset(120, days));
+    await finger.moveTo(Offset(30, days));
+    await tester.pumpAndSettle();
+    expect(find.text('On the first day'), findsOneWidget);
+    await finger.moveTo(Offset(360, days));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(find.text('On the last day'), findsOneWidget);
+    expect(felt.toSet(), {'selectionClick'});
+  });
+
+  testWidgets('the bar can be tapped, slid, and left with the back button', (
+    tester,
+  ) async {
+    await openApp(tester, animations: true);
+    final felt = recordHaptics(tester);
+
+    await openTab(tester, 'Week');
+    expect(find.text('This week'), findsOneWidget);
+    expect(felt, ['selectionClick']);
+
+    final finger = await tester.startGesture(
+      tester.getCenter(find.text('Week')),
+    );
+    await finger.moveBy(const Offset(40, 0));
+    await finger.moveTo(tester.getCenter(find.text('All')));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(find.text('All tasks'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing yet'), findsOneWidget);
+  });
+
+  testWidgets('pulling the dial sets a time in quarters of an hour', (
+    tester,
+  ) async {
+    final provider = await openApp(tester);
+    await tester.tap(find.byTooltip('Add task'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Dentist');
+    // On another day than today the dial always starts at 9:00.
+    await tester.tap(find.bySemanticsLabel('Tomorrow'));
+    await tester.pumpAndSettle();
+    expect(find.text('Any time'), findsOneWidget);
+
+    // Without a time the dial still stands where it stood for today, so the
+    // first pull goes all the way to the start of the day.
+    await tester.drag(find.byType(TimeDial), const Offset(2000, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('12:00 AM'), findsOneWidget);
+
+    // Every step is 14 wide, and the first 20 only start the drag.
+    await tester.drag(find.byType(TimeDial), const Offset(-14 * 6 - 20, 0));
+    await tester.pumpAndSettle();
+    final time = find.textContaining(' AM');
+    final label = (tester.widget(time) as Text).data!;
+    expect(label, matches(r'^\d+:(00|15|30|45) AM$'));
+
+    await tester.tap(find.text('Save task'));
+    await tester.pumpAndSettle();
+    expect(provider.tasks.single.time!.minute % 15, 0);
   });
 
   testWidgets('a day with very many tasks still fits', (tester) async {
@@ -170,7 +388,7 @@ void main() {
     for (var i = 0; i < 150; i++) {
       provider.addTask('Task $i', date: today);
     }
-    await tester.pumpAndSettle();
+    await openTab(tester, 'Week');
     expect(find.text('0 of 150 done'), findsOneWidget);
   });
 
@@ -184,10 +402,17 @@ void main() {
       final provider = await openApp(tester, size: size, textScale: scale);
       final today = DateUtils.dateOnly(DateTime.now());
       provider
-        ..addTask('A task with a rather long title that needs to wrap',
-            date: today, time: const TimeOfDay(hour: 0, minute: 0))
-        ..addTask('Another one',
-            date: today, time: const TimeOfDay(hour: 23, minute: 59));
+        ..addTask(
+          'A task with a rather long title that needs to wrap',
+          date: today,
+          time: const TimeOfDay(hour: 0, minute: 0),
+        )
+        ..addTask(
+          'Uncharacteristically long words',
+          date: today,
+          time: const TimeOfDay(hour: 23, minute: 59),
+        );
+      await tester.pumpAndSettle();
       await openTab(tester, 'All');
       await openTab(tester, 'Week');
       // Other weeks can have a longer title and more buttons.
@@ -204,9 +429,12 @@ void main() {
 
   test('deadlines decide which group a task is in', () {
     final now = DateTime(2026, 5, 10, 12);
-    TaskGroup group(int day, [TimeOfDay? time]) =>
-        Task(id: 0, title: '', date: DateTime(2026, 5, day), time: time)
-            .groupAt(now);
+    TaskGroup group(int day, [TimeOfDay? time]) => Task(
+      id: 0,
+      title: '',
+      date: DateTime(2026, 5, day),
+      time: time,
+    ).groupAt(now);
 
     expect(group(9), TaskGroup.overdue);
     expect(group(10), TaskGroup.today);
@@ -215,8 +443,12 @@ void main() {
     expect(group(11), TaskGroup.comingUp);
     expect(const Task(id: 0, title: '').groupAt(now), TaskGroup.noDate);
     expect(
-      Task(id: 0, title: '', date: DateTime(2026, 5, 9), isDone: true)
-          .groupAt(now),
+      Task(
+        id: 0,
+        title: '',
+        date: DateTime(2026, 5, 9),
+        isDone: true,
+      ).groupAt(now),
       TaskGroup.done,
     );
   });
@@ -226,10 +458,11 @@ void main() {
       ..addTask('Undated')
       ..addTask('Later', date: DateTime(2030, 1, 2))
       ..addTask('Sooner', date: DateTime(2030, 1, 1));
-    expect(
-      provider.pending.map((t) => t.title),
-      ['Sooner', 'Later', 'Undated'],
-    );
+    expect(provider.pending.map((t) => t.title), [
+      'Sooner',
+      'Later',
+      'Undated',
+    ]);
   });
 
   test('weeks are named and start on the right day', () {
