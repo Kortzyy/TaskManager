@@ -1,132 +1,224 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
-import '../widgets/particle_orb.dart';
-import '../widgets/screen_backdrop.dart';
-import 'home_shell.dart';
+import '../widgets/cross_out_text.dart';
+import '../widgets/ruled_sheet.dart';
 
-class WelcomeScreen extends StatelessWidget {
+// The first page is a to-do list itself. It crosses out the habits that don't
+// work, and then writes down the one that does.
+class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key});
 
-  void _start(BuildContext context) {
-    Navigator.of(context).pushReplacement(
-      PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 450),
-        pageBuilder: (_, _, _) => const HomeShell(),
-        transitionsBuilder: (_, animation, _, child) =>
-            FadeTransition(opacity: animation, child: child),
-      ),
-    );
+  static const routeName = '/welcome';
+
+  // The page lies on top of the home screen and is pulled up like a sheet.
+  static Route<void> route() => PageRouteBuilder<void>(
+        reverseTransitionDuration: const Duration(milliseconds: 520),
+        pageBuilder: (_, _, _) => const WelcomeScreen(),
+        transitionsBuilder: (context, animation, _, child) {
+          if (MediaQuery.disableAnimationsOf(context)) {
+            return FadeTransition(opacity: animation, child: child);
+          }
+          return SlideTransition(
+            position: animation.drive(
+              Tween(begin: const Offset(0, -1), end: Offset.zero)
+                  .chain(CurveTween(curve: Curves.easeInOutCubic)),
+            ),
+            child: child,
+          );
+        },
+      );
+
+  @override
+  State<WelcomeScreen> createState() => _WelcomeScreenState();
+}
+
+class _WelcomeScreenState extends State<WelcomeScreen>
+    with SingleTickerProviderStateMixin {
+  static const _habits = ['Remember it all', 'Worry about it', 'Put it off'];
+  static const _answer = ['Write it', 'down'];
+  static const _afterwards = 'Then cross it out';
+
+  // Name, habits, two double-height rows for the answer, the last line, and
+  // two rows for the button.
+  static const _usedRows = 11;
+
+  late final _intro = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 5600),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _intro.value = 1;
+    } else if (_intro.isDismissed) {
+      _intro.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _intro.dispose();
+    super.dispose();
+  }
+
+  // How far one part of the intro has come, from 0 to 1.
+  double _part(int startMs, int lengthMs) {
+    final ms = _intro.value * _intro.duration!.inMilliseconds;
+    return ((ms - startMs) / lengthMs).clamp(0.0, 1.0);
   }
 
   @override
   Widget build(BuildContext context) {
+    final safe = MediaQuery.paddingOf(context);
     return Scaffold(
-      body: ScreenBackdrop(
-        child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      backgroundColor: AppColors.primary,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final column =
+              math.min(constraints.maxWidth, AppGrid.columnWidth) -
+                  AppGrid.margin * 2;
+          final height = constraints.maxHeight - safe.vertical;
+
+          // The answer is as wide as the column, unless the window is too short.
+          final pitch = math.min(
+            _sizeToFill(column, _answer.first) * 0.48,
+            math.max(AppGrid.touchTarget, height / _usedRows),
+          );
+          final answerSize = pitch / 0.48;
+          final rows = math.max(_usedRows, height ~/ pitch);
+          final spare = math.max(0.0, height - rows * pitch);
+
+          return SingleChildScrollView(
+            // When the page doesn't fit, start at the end, with the button.
+            reverse: true,
+            child: AnimatedBuilder(
+              animation: _intro,
+              builder: (context, _) => RuledSheet(
+                pitch: pitch,
+                top: safe.top + spare,
                 children: [
-                  SizedBox(
-                    // Leaves room for the text, but never lets the art vanish.
-                    height: (constraints.maxHeight - 330).clamp(220.0, 560.0),
-                    width: double.infinity,
-                    child: const ParticleOrb(),
+                  SheetRow(
+                    pitch: pitch,
+                    child: const Text('Task Manager', style: AppText.heading),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(32, 0, 32, 32),
+                  SizedBox(height: (rows - _usedRows) * pitch),
+                  Semantics(
+                    container: true,
+                    label: 'Write it down, then cross it out.',
+                    excludeSemantics: true,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Text(
-                          'Manage your\ndaily tasks',
-                          style: TextStyle(
-                            fontSize: 42,
-                            height: 1.12,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.8,
+                        for (final (i, habit) in _habits.indexed)
+                          _habit(habit, pitch, _part(400 + i * 360, 340)),
+                        _answerLines(pitch, answerSize),
+                        SheetRow(
+                          pitch: pitch,
+                          child: Opacity(
+                            opacity: _part(2850, 350),
+                            child: Text(
+                              _afterwards,
+                              textScaler: TextScaler.noScaling,
+                              style: AppText.display(pitch * 0.64, height: 1),
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 14),
-                        Text(
-                          'Plan your day, see what is due next,\nand check things off as you go.',
-                          style: TextStyle(
-                            color: AppColors.textMuted,
-                            fontSize: 16,
-                            height: 1.45,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        const SizedBox(height: 32),
-                        _StartButton(onTap: () => _start(context)),
                       ],
                     ),
                   ),
+                  SheetButton(
+                    pitch: pitch,
+                    label: 'Start my list',
+                    icon: Icons.edit_rounded,
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                  SizedBox(height: safe.bottom),
                 ],
               ),
             ),
+          );
+        },
+      ),
+    );
+  }
+
+  // The font size at which [text] is exactly [width] wide.
+  static double _sizeToFill(double width, String text) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: AppText.display(100)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final size = 100 * width / painter.width;
+    painter.dispose();
+    return size;
+  }
+
+  Widget _habit(String text, double pitch, double progress) {
+    return SheetRow(
+      pitch: pitch,
+      child: CrossOutLine(
+        progress: progress,
+        color: AppColors.indigo,
+        child: Text(
+          text,
+          textScaler: TextScaler.noScaling,
+          style: AppText.display(pitch * 0.64, height: 1).copyWith(
+            color: Color.lerp(AppColors.text, AppColors.indigo, progress),
           ),
         ),
       ),
     );
   }
-}
 
-// A violet disc with the label running across its edge.
-class _StartButton extends StatelessWidget {
-  const _StartButton({required this.onTap});
+  // The answer is typed letter by letter, with a cursor that blinks for a
+  // moment and then stays.
+  Widget _answerLines(double pitch, double size) {
+    final letters = _answer.join().length;
+    final typed = (_part(1700, 1000) * letters).round();
+    final blink = _part(2700, 2900) * 5;
+    final showCursor = blink == 5 || blink % 1 < 0.6;
 
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(36),
-        child: Stack(
-          alignment: Alignment.centerLeft,
-          children: [
-            Container(
-              width: 68,
-              height: 68,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: AppColors.primaryGradient,
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.primary.withValues(alpha: 0.45),
-                    blurRadius: 28,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
+    var before = 0;
+    final lines = <Widget>[];
+    for (final (i, line) in _answer.indexed) {
+      final visible = (typed - before).clamp(0, line.length);
+      final isLast = i == _answer.length - 1;
+      final hasCursor =
+          typed >= before && (isLast || typed < before + line.length);
+      lines.add(
+        SheetRow(
+          pitch: pitch,
+          rows: 2,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                line.substring(0, visible),
+                softWrap: false,
+                textScaler: TextScaler.noScaling,
+                style: AppText.display(size, height: 1),
               ),
-            ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(24, 22, 20, 22),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      'Get started',
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+              if (hasCursor && showCursor)
+                Container(
+                  width: size * 0.07,
+                  height: size * 0.84,
+                  margin: EdgeInsets.only(
+                    left: visible == 0 ? 0 : size * 0.06,
+                    top: size * 0.04,
                   ),
-                  SizedBox(width: 10),
-                  Icon(Icons.arrow_forward_rounded, size: 20),
-                ],
-              ),
-            ),
-          ],
+                  color: AppColors.background,
+                ),
+            ],
+          ),
         ),
-      ),
-    );
+      );
+      before += line.length;
+    }
+    return Column(children: lines);
   }
 }

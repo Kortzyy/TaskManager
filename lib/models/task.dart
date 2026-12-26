@@ -1,5 +1,18 @@
 import 'package:flutter/material.dart';
 
+// The sections of the task list, in the order they are shown.
+enum TaskGroup {
+  overdue('Overdue'),
+  today('Today'),
+  comingUp('Coming up'),
+  noDate('No date'),
+  done('Done');
+
+  const TaskGroup(this.label);
+
+  final String label;
+}
+
 // A single to-do item. The date and time are optional, and a time only means
 // something together with a date.
 class Task {
@@ -27,11 +40,28 @@ class Task {
     return DateTime(date.year, date.month, date.day, time.hour, time.minute);
   }
 
-  bool isOverdue(DateTime now) =>
-      !isDone && (deadline?.isBefore(now) ?? false);
+  TaskGroup groupAt(DateTime now) {
+    final deadline = this.deadline;
+    if (isDone) return TaskGroup.done;
+    if (deadline == null) return TaskGroup.noDate;
+    if (deadline.isBefore(now)) return TaskGroup.overdue;
+    if (DateUtils.isSameDay(date, now)) return TaskGroup.today;
+    return TaskGroup.comingUp;
+  }
 
-  bool isDueToday(DateTime now) =>
-      !isDone && !isOverdue(now) && DateUtils.isSameDay(date, now);
+  bool isOverdue(DateTime now) => groupAt(now) == TaskGroup.overdue;
+
+  // Nearest deadline first, and tasks without a date last. Equal deadlines keep
+  // the order in which the tasks were added.
+  static int byDeadline(Task a, Task b) {
+    final first = a.deadline;
+    final second = b.deadline;
+    if (first == null && second != null) return 1;
+    if (first != null && second == null) return -1;
+    final order =
+        first == null || second == null ? 0 : first.compareTo(second);
+    return order != 0 ? order : a.id.compareTo(b.id);
+  }
 
   Task copyWith({bool? isDone}) => Task(
         id: id,
@@ -40,25 +70,4 @@ class Task {
         time: time,
         isDone: isDone ?? this.isDone,
       );
-}
-
-// The views offered on the Tasks tab and by the dashboard tiles.
-enum TaskFilter {
-  all('All'),
-  toDo('To do'),
-  dueToday('Due today'),
-  overdue('Overdue'),
-  done('Done');
-
-  const TaskFilter(this.label);
-
-  final String label;
-
-  bool matches(Task task, DateTime now) => switch (this) {
-        TaskFilter.all => true,
-        TaskFilter.toDo => !task.isDone,
-        TaskFilter.dueToday => task.isDueToday(now),
-        TaskFilter.overdue => task.isOverdue(now),
-        TaskFilter.done => task.isDone,
-      };
 }

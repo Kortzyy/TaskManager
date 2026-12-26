@@ -12,33 +12,61 @@ const weekdayNames = [
   'Saturday', 'Sunday',
 ];
 
-String shortMonth(DateTime date) => monthNames[date.month - 1].substring(0, 3);
+String weekday(DateTime date) => weekdayNames[date.weekday - 1];
 
-// "Friday, December 25"
-String longDate(DateTime date) =>
-    '${weekdayNames[date.weekday - 1]}, ${monthNames[date.month - 1]} ${date.day}';
+String shortWeekday(DateTime date) => weekday(date).substring(0, 3);
+
+// "Dec 25", with the year added when it isn't the current one.
+String shortDate(DateTime date, DateTime now) =>
+    '${monthNames[date.month - 1].substring(0, 3)} ${date.day}'
+    '${date.year == now.year ? '' : ', ${date.year}'}';
+
+// Compared in UTC so a daylight saving change can't shorten a day.
+int daysBetween(DateTime from, DateTime to) =>
+    DateTime.utc(to.year, to.month, to.day)
+        .difference(DateTime.utc(from.year, from.month, from.day))
+        .inDays;
 
 // "Today", "Tomorrow", "Yesterday", or a short date such as "Fri, Dec 25".
-String relativeDay(DateTime date, DateTime now) {
-  // Compared in UTC so a daylight saving change can't shorten a day.
-  final days = DateTime.utc(date.year, date.month, date.day)
-      .difference(DateTime.utc(now.year, now.month, now.day))
-      .inDays;
-  return switch (days) {
-    0 => 'Today',
-    1 => 'Tomorrow',
-    -1 => 'Yesterday',
-    _ => '${weekdayNames[date.weekday - 1].substring(0, 3)}, '
-        '${shortMonth(date)} ${date.day}'
-        '${date.year == now.year ? '' : ', ${date.year}'}',
-  };
-}
+String relativeDay(DateTime date, DateTime now) =>
+    switch (daysBetween(now, date)) {
+      0 => 'Today',
+      1 => 'Tomorrow',
+      -1 => 'Yesterday',
+      _ => '${shortWeekday(date)}, ${shortDate(date, now)}',
+    };
 
-// "Today, 9:00 AM", "Tomorrow", or "No date".
+// "Today at 9:00 AM", "Tomorrow", "No date", or "Was due yesterday".
 String dueLabel(BuildContext context, Task task, DateTime now) {
   final date = task.date;
   if (date == null) return 'No date';
   final time = task.time;
   final day = relativeDay(date, now);
-  return time == null ? day : '$day, ${time.format(context)}';
+  final label = time == null ? day : '$day at ${time.format(context)}';
+  if (!task.isOverdue(now)) return label;
+  return 'Was due ${label.replaceFirst('Today', 'today').replaceFirst('Yesterday', 'yesterday')}';
+}
+
+DateTime addDays(DateTime date, int days) =>
+    DateTime(date.year, date.month, date.day + days);
+
+// [firstWeekday] is 0 for Sunday, as in MaterialLocalizations.
+DateTime startOfWeek(DateTime date, int firstWeekday) =>
+    addDays(date, -((date.weekday - firstWeekday) % 7));
+
+// "This week", "Next week", "Last week", or the month the week starts in.
+String weekTitle(DateTime start, DateTime thisWeek) =>
+    switch (daysBetween(thisWeek, start)) {
+      0 => 'This week',
+      7 => 'Next week',
+      -7 => 'Last week',
+      _ => monthNames[start.month - 1],
+    };
+
+// "Dec 20 to 26", or "Dec 27 to Jan 2, 2027" when the month or year changes.
+String weekRange(DateTime start, DateTime now) {
+  final end = addDays(start, 6);
+  final from = shortDate(start, start);
+  if (start.month != end.month) return '$from to ${shortDate(end, now)}';
+  return '$from to ${end.day}${end.year == now.year ? '' : ', ${end.year}'}';
 }

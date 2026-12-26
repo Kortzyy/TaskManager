@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 
-import '../models/task.dart';
 import '../theme/app_theme.dart';
-import '../widgets/screen_backdrop.dart';
+import '../widgets/page_column.dart';
 import 'add_task_screen.dart';
-import 'calendar_screen.dart';
-import 'dashboard_screen.dart';
 import 'task_list_screen.dart';
+import 'today_screen.dart';
+import 'week_screen.dart';
 
 // Holds the three tabs and the bar that switches between them.
 class HomeShell extends StatefulWidget {
@@ -17,23 +16,33 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  static const _calendarTab = 2;
+  static const _allTab = 1;
+  static const _weekTab = 2;
 
+  late final AppLifecycleListener _lifecycle;
   int _tab = 0;
-  TaskFilter _filter = TaskFilter.all;
   DateTime _selectedDay = DateUtils.dateOnly(DateTime.now());
 
-  void _openTasks(TaskFilter filter) => setState(() {
-        _filter = filter;
-        _tab = 1;
-      });
+  @override
+  void initState() {
+    super.initState();
+    // By the time the app is opened again, "today" can be another day.
+    _lifecycle = AppLifecycleListener(onResume: () => setState(() {}));
+  }
 
-  // Opens the add screen with a bottom-up slide transition. From the calendar,
-  // the new task starts on the day that is selected there.
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _openTab(int tab) => setState(() => _tab = tab);
+
+  // Opens the add screen with a bottom-up slide transition. From the Week tab,
+  // the new task starts on the day that is open there.
   void _addTask() {
-    final date = _tab == _calendarTab
-        ? _selectedDay
-        : DateUtils.dateOnly(DateTime.now());
+    final date =
+        _tab == _weekTab ? _selectedDay : DateUtils.dateOnly(DateTime.now());
     Navigator.of(context).push(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 350),
@@ -51,37 +60,27 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: ScreenBackdrop(
-        child: SafeArea(
-          bottom: false,
-          child: IndexedStack(
-            index: _tab,
-            children: [
-              DashboardScreen(
-                onOpenTasks: _openTasks,
-                onOpenCalendar: () => setState(() => _tab = _calendarTab),
-              ),
-              TaskListScreen(
-                filter: _filter,
-                onFilterChanged: (filter) => setState(() => _filter = filter),
-              ),
-              CalendarScreen(
-                selectedDay: _selectedDay,
-                onDaySelected: (day) => setState(() => _selectedDay = day),
-              ),
-            ],
+      body: IndexedStack(
+        index: _tab,
+        children: [
+          TodayScreen(onAdd: _addTask, onSeeAll: () => _openTab(_allTab)),
+          TaskListScreen(),
+          WeekScreen(
+            selectedDay: _selectedDay,
+            onDaySelected: (day) => setState(() => _selectedDay = day),
           ),
-        ),
+        ],
       ),
       bottomNavigationBar: _BottomBar(
         index: _tab,
-        onSelected: (tab) => setState(() => _tab = tab),
+        onSelected: _openTab,
         onAdd: _addTask,
       ),
     );
   }
 }
 
+// The tabs are plain words on the left, and the add button is on the right.
 class _BottomBar extends StatelessWidget {
   const _BottomBar({
     required this.index,
@@ -89,53 +88,42 @@ class _BottomBar extends StatelessWidget {
     required this.onAdd,
   });
 
+  static const _tabs = ['Today', 'All', 'Week'];
+
   final int index;
   final ValueChanged<int> onSelected;
   final VoidCallback onAdd;
 
-  static const _items = [
-    (icon: Icons.home_rounded, label: 'Home'),
-    (icon: Icons.checklist_rounded, label: 'Tasks'),
-    (icon: Icons.calendar_today_rounded, label: 'Calendar'),
-  ];
-
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Center(
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+    return Material(
+      color: AppColors.background,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: AppColors.line)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: PageColumn(
+            start: AppGrid.margin - _TabWord.padding,
             child: Row(
               children: [
                 Expanded(
-                  child: Container(
-                    height: 64,
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: AppColors.border),
-                    ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
                     child: Row(
                       children: [
-                        for (final (i, item) in _items.indexed)
-                          Expanded(
-                            child: _NavItem(
-                              icon: item.icon,
-                              label: item.label,
-                              selected: i == index,
-                              onTap: () => onSelected(i),
-                            ),
+                        for (final (i, label) in _tabs.indexed)
+                          _TabWord(
+                            label: label,
+                            selected: i == index,
+                            onTap: () => onSelected(i),
                           ),
                       ],
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
                 _AddButton(onTap: onAdd),
               ],
             ),
@@ -146,56 +134,59 @@ class _BottomBar extends StatelessWidget {
   }
 }
 
-class _NavItem extends StatelessWidget {
-  const _NavItem({
-    required this.icon,
+class _TabWord extends StatelessWidget {
+  const _TabWord({
     required this.label,
     required this.selected,
     required this.onTap,
   });
 
-  final IconData icon;
+  static const padding = 14.0;
+
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.text : AppColors.textMuted;
     return Semantics(
       button: true,
       selected: selected,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
-          decoration: BoxDecoration(
-            color: AppColors.primary.withValues(alpha: selected ? 0.24 : 0),
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 21,
-                color: selected ? AppColors.primaryLight : color,
-              ),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                maxLines: 1,
-                textScaler: MediaQuery.textScalerOf(context)
-                    .clamp(maxScaleFactor: 1.2),
-                style: TextStyle(
-                  color: color,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
+        child: SizedBox(
+          height: 84,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: padding),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Text(
+                  label,
+                  textScaler: MediaQuery.textScalerOf(context)
+                      .clamp(maxScaleFactor: 1.2),
+                  style: AppText.heading.copyWith(
+                    color: selected ? AppColors.text : AppColors.textMuted,
+                  ),
                 ),
-              ),
-            ],
+                // A line along the top of the bar marks the open tab.
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(end: selected ? 1 : 0),
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOut,
+                    builder: (context, width, _) => FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: width,
+                      child: Container(height: 4, color: AppColors.primary),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -210,34 +201,22 @@ class _AddButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(24);
+    final radius = BorderRadius.circular(18);
     return Tooltip(
       message: 'Add task',
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.primary.withValues(alpha: 0.4),
-              blurRadius: 22,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: Ink(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              gradient: AppColors.primaryGradient,
-              borderRadius: radius,
-            ),
-            child: InkWell(
-              onTap: onTap,
-              borderRadius: radius,
-              child: const Icon(Icons.add_rounded, size: 30),
-            ),
+      child: Material(
+        color: Colors.transparent,
+        child: Ink(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            gradient: AppColors.primaryGradient,
+            borderRadius: radius,
+          ),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: radius,
+            child: const Icon(Icons.add_rounded, size: 30),
           ),
         ),
       ),

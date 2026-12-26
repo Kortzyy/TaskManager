@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'providers/task_provider.dart';
+import 'screens/home_shell.dart';
 import 'screens/welcome_screen.dart';
 import 'theme/app_theme.dart';
 
@@ -35,7 +36,12 @@ class MyApp extends StatelessWidget {
       title: 'Task Manager',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark,
-      home: const WelcomeScreen(),
+      home: const HomeShell(),
+      // The app opens with the welcome page lying on top of the home screen.
+      initialRoute: WelcomeScreen.routeName,
+      onGenerateRoute: (settings) => settings.name == WelcomeScreen.routeName
+          ? WelcomeScreen.route()
+          : null,
     );
   }
 }

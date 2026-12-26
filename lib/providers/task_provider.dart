@@ -10,41 +10,17 @@ class TaskProvider extends ChangeNotifier {
   // Exposes the task list as read-only to the UI.
   List<Task> get tasks => List.unmodifiable(_tasks);
 
-  int count(TaskFilter filter) {
-    final now = DateTime.now();
-    return _tasks.where((task) => filter.matches(task, now)).length;
-  }
+  // Everything that still has to be done. The first task is the one to do next.
+  List<Task> get pending => _sorted((task) => !task.isDone);
 
-  List<Task> where(TaskFilter filter) {
-    final now = DateTime.now();
-    return _tasks.where((task) => filter.matches(task, now)).toList();
-  }
+  List<Task> inGroup(TaskGroup group, DateTime now) =>
+      _sorted((task) => task.groupAt(now) == group);
 
-  // The unfinished task with the nearest deadline. Tasks without a date come last.
-  Task? get nextUp {
-    Task? next;
-    for (final task in _tasks) {
-      if (task.isDone) continue;
-      final deadline = task.deadline;
-      final best = next?.deadline;
-      if (next == null ||
-          (deadline != null && (best == null || deadline.isBefore(best)))) {
-        next = task;
-      }
-    }
-    return next;
-  }
+  List<Task> onDay(DateTime day) =>
+      _sorted((task) => DateUtils.isSameDay(task.date, day));
 
-  // Tasks on one day: untimed tasks first, then the rest by time.
-  List<Task> onDay(DateTime day) {
-    int minutes(Task task) {
-      final time = task.time;
-      return time == null ? -1 : time.hour * 60 + time.minute;
-    }
-
-    return _tasks.where((task) => DateUtils.isSameDay(task.date, day)).toList()
-      ..sort((a, b) => minutes(a).compareTo(minutes(b)));
-  }
+  List<Task> _sorted(bool Function(Task task) test) =>
+      _tasks.where(test).toList()..sort(Task.byDeadline);
 
   // Adds a new task to the list and triggers a UI rebuild on all widgets that are listening via context.watch() or Consumer.
   void addTask(String title, {DateTime? date, TimeOfDay? time}) {
@@ -52,10 +28,10 @@ class TaskProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void toggleDone(int id) {
+  void setDone(int id, {required bool isDone}) {
     final index = _tasks.indexWhere((task) => task.id == id);
     if (index == -1) return;
-    _tasks[index] = _tasks[index].copyWith(isDone: !_tasks[index].isDone);
+    _tasks[index] = _tasks[index].copyWith(isDone: isDone);
     notifyListeners();
   }
 
