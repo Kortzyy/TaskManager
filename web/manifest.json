@@ -1,11 +1,11 @@
 {
-    "name": "task_manager",
-    "short_name": "task_manager",
+    "name": "ToDos",
+    "short_name": "ToDos",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0F0F1A",
+    "theme_color": "#0F0F1A",
+    "description": "A simple, modern task manager.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

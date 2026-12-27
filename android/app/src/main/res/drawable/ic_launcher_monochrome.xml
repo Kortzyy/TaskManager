@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The line of the logo in one color. The logo itself is 1024 x 1024, and an
+     icon layer is half as wide again, so that there is room to move. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1536"
+    android:viewportHeight="1536">
+    <group
+        android:translateX="256"
+        android:translateY="256">
+        <path
+            android:pathData="M-500,494H208A120,120 0 0 1 305.87,544.57L400.37,677.78A46,46 0 0 0 474.05,679.59L796,270"
+            android:strokeWidth="128"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round" />
+    </group>
+</vector>

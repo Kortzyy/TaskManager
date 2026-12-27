@@ -1,4 +1,6 @@
-# Task Manager
+<img src="docs/logo.png" alt="ToDos logo" width="96">
+
+# ToDos
 
 A simple, modern task manager built with Flutter and Provider.
 
@@ -47,7 +49,7 @@ lib/
   screens/          Welcome, Today, Week, All, and New task
   theme/            Colors, text styles, and the alignment grid
   utils/            Date labels and vibrations
-  widgets/          Dock, task pile, day sheet, time dial, and their parts
+  widgets/          Logo, dock, task pile, day sheet, time dial, and their parts
 assets/fonts/       Bricolage Grotesque font files
 test/               Widget and logic tests
 ```
@@ -59,6 +61,13 @@ test/               Widget and logic tests
 - **Lit from above:** cards, keys, and the dock are drawn by `Surface`, with a bright rim at the top and a shadow below. A `KeyButton` goes down when you press it.
 - **Crossing out:** `CrossOut` follows your finger and `StrikeText` draws the line. If you let go past halfway, the line finishes by itself.
 - **Motion:** parts that you can interrupt move with a `Spring`, which carries on from where it is. Movements are skipped when the phone is set to reduce motion.
+
+## Name and logo
+
+- **Name:** people see **ToDos** on every platform. The Dart package is still called `task_manager`, and the app ID is still `com.example.task_manager`.
+- **Logo in the app:** `AppLogo` draws it, so it is sharp at any size.
+- **App icons:** these are pictures of the same drawing. On Android they are in `android/app/src/main/res/mipmap-*`, and the other platforms keep them in their own folder.
+- **While the app starts:** the phone shows the logo on the navy of the pages. On Android that color is `app_background` in `values/colors.xml`.
 
 ## Vibrations
 

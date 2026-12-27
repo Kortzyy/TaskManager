@@ -6,6 +6,7 @@ import 'package:task_manager/main.dart';
 import 'package:task_manager/models/task.dart';
 import 'package:task_manager/providers/task_provider.dart';
 import 'package:task_manager/utils/date_labels.dart';
+import 'package:task_manager/widgets/app_logo.dart';
 import 'package:task_manager/widgets/time_dial.dart';
 
 void main() {
@@ -106,6 +107,8 @@ void main() {
       ),
     );
     await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(AppLogo), findsOneWidget);
+    expect(find.text('ToDos'), findsOneWidget);
 
     await tester.drag(find.text('Someday'), const Offset(260, 0));
     await tester.pumpAndSettle();

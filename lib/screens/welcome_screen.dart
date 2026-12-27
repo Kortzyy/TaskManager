@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../widgets/app_logo.dart';
 import '../widgets/backdrop.dart';
 import '../widgets/cross_out.dart';
 import '../widgets/key_button.dart';
@@ -142,7 +143,18 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text('Task Manager', style: AppText.heading),
+                  Row(
+                    children: [
+                      const AppLogo(size: 44),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'ToDos',
+                          style: AppText.heading.copyWith(fontSize: 24),
+                        ),
+                      ),
+                    ],
+                  ),
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 32),
                     child: _words(strike, size),
