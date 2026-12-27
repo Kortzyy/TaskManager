@@ -139,54 +139,61 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                   constraints.maxHeight - padding.vertical,
                 ),
               ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      const AppLogo(size: 44),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          'ToDos',
-                          style: AppText.heading.copyWith(fontSize: 24),
-                        ),
-                      ),
-                    ],
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 32),
-                    child: _words(strike, size),
-                  ),
-                  SizedBox(
-                    height: 64,
-                    child: KeyButton(
-                      onTap: crossOut,
-                      style: SurfaceStyle.violetKey,
-                      radius: 22,
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 24),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Start today',
-                                style: AppText.heading,
-                              ),
-                            ),
-                            Icon(Icons.arrow_forward_rounded, size: 28),
-                          ],
-                        ),
-                      ),
+              child: IntrinsicHeight(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _name(),
+                    // The words stand in the middle, and the button halfway
+                    // between them and the edge of the screen. To move only
+                    // the button, keep the sum of the last two numbers at 10.
+                    const Spacer(flex: 10),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 32),
+                      child: _words(strike, size),
                     ),
-                  ),
-                ],
+                    const Spacer(flex: 5),
+                    _startButton(crossOut),
+                    const Spacer(flex: 5),
+                  ],
+                ),
               ),
             ),
           ),
         );
       },
+    );
+  }
+
+  Widget _name() {
+    return Row(
+      children: [
+        const AppLogo(size: 44),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text('ToDos', style: AppText.heading.copyWith(fontSize: 24)),
+        ),
+      ],
+    );
+  }
+
+  Widget _startButton(VoidCallback crossOut) {
+    return SizedBox(
+      height: 64,
+      child: KeyButton(
+        onTap: crossOut,
+        style: SurfaceStyle.violetKey,
+        radius: 22,
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 24),
+          child: Row(
+            children: [
+              Expanded(child: Text('Start today', style: AppText.heading)),
+              Icon(Icons.arrow_forward_rounded, size: 28),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
