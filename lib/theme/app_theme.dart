@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 // The app's original palette, kept in one place so every screen shares it.
 abstract final class AppColors {
@@ -128,6 +128,8 @@ abstract final class AppTheme {
         ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
+      // How dark the page gets behind the date and time pickers.
+      dialogTheme: const DialogThemeData(barrierColor: Colors.black54),
       tooltipTheme: TooltipThemeData(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         textStyle: AppText.label.copyWith(color: AppColors.text),

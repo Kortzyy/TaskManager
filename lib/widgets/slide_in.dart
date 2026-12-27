@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 // Lets its child come in a little from the side when [page] changes: from the
 // right when you go forward, and from the left when you go back.

@@ -17,7 +17,7 @@ Tasks are kept in memory only, so the list is empty again each time the app rest
 
 ## Run the app
 
-You need [Flutter](https://docs.flutter.dev/get-started/install) with Dart 3.11 or newer. Flutter 3.41.2 and 3.50.4 are known to work.
+You need [Flutter](https://docs.flutter.dev/get-started/install) 3.47 or newer. Flutter 3.50.4 is known to work.
 
 ```bash
 git clone https://github.com/Kortzyy/TaskManager.git
@@ -37,8 +37,6 @@ flutter analyze
 flutter test
 ```
 
-On newer Flutter versions, `flutter analyze` also lists notices that `package:flutter/material.dart` is deprecated. They don't stop the app from running.
-
 ## Project structure
 
 ```
@@ -53,6 +51,8 @@ lib/
 assets/fonts/       Bricolage Grotesque font files
 test/               Widget and logic tests
 ```
+
+Buttons, pickers, and the other Material parts come from Flutter's [material_ui](https://pub.dev/packages/material_ui) package. In a new file, import `package:material_ui/material_ui.dart`, because `package:flutter/material.dart` is deprecated.
 
 ## Design rules
 

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 // The sections of the task list, in the order they are shown.
 enum TaskGroup {
