@@ -1,5 +1,3 @@
-<img src="docs/logo.png" alt="ToDos logo" width="96">
-
 # ToDos
 
 A simple, modern task manager built with Flutter and Provider.
