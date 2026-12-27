@@ -55,7 +55,7 @@ Buttons, pickers, and the other Material parts come from Flutter's [material_ui]
 ## Design rules
 
 - **One column:** every screen sits in a `PageColumn`, and so does the `Dock` at the bottom. Words start on the left margin, and controls end on the right margin.
-- **The + floats:** `AddKey` sits above the dock, in line with the checks. Every page leaves room for it at its end, so it never hides the last task. On a wide screen it sits next to the dock instead.
+- **The + floats:** `AddKey` sits above the dock, in line with its right edge. Every page leaves room for it at its end, so it never hides the last task. On a wide screen it sits next to the dock instead.
 - **Dark pages, violet accents:** pages are dark navy with an indigo light in the top-left corner. Violet is kept for buttons, checks, and whatever is open or selected.
 - **Lit from above:** cards, keys, and the dock are drawn by `Surface`, with a bright rim at the top and a shadow below. A `KeyButton` goes down when you press it.
 - **Crossing out:** `CrossOut` follows your finger and `StrikeText` draws the line. If you let go past halfway, the line finishes by itself.

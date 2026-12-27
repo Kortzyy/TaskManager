@@ -383,6 +383,7 @@ void main() {
     }
     final key = tester.getRect(find.byTooltip('Add task'));
     expect(key.bottom, lessThan(barOf(tester).top));
+    expect(key.right, barOf(tester).right);
 
     for (final (tab, last) in [
       ('Today', 'See 8 more'),

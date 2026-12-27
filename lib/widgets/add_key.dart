@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
 import 'dock.dart';
 import 'key_button.dart';
 import 'page_column.dart';
@@ -47,8 +46,7 @@ class AddKey extends StatelessWidget {
   }
 }
 
-// Puts the key right above the dock, where the content of the cards ends. That
-// way it lines up with the checks.
+// Puts the key right above the dock, in line with its right edge.
 class AddKeyLocation extends FloatingActionButtonLocation {
   const AddKeyLocation();
 
@@ -65,7 +63,7 @@ class AddKeyLocation extends FloatingActionButtonLocation {
       );
     }
     return Offset(
-      width - side - AppGrid.cardPadding - AddKey._size,
+      width - side - AddKey._size,
       scaffold.contentBottom - AddKey._gap - AddKey._size,
     );
   }
