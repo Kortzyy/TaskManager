@@ -15,7 +15,7 @@ Tasks are kept in memory only, so the list is empty again each time the app rest
 
 ## Run the app
 
-You need [Flutter](https://docs.flutter.dev/get-started/install) 3.47 or newer. Flutter 3.50.4 is known to work.
+You need [Flutter](https://docs.flutter.dev/get-started/install) 3.50 or newer. Flutter 3.50.4 is known to work.
 
 ```bash
 git clone https://github.com/Kortzyy/TaskManager.git
