@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../providers/task_provider.dart';
 import '../utils/date_labels.dart';
 import '../utils/haptics.dart';
+import '../widgets/add_key.dart';
 import '../widgets/backdrop.dart';
 import '../widgets/dock.dart';
 import '../widgets/expand_route.dart';
@@ -12,7 +13,8 @@ import 'task_list_screen.dart';
 import 'today_screen.dart';
 import 'week_screen.dart';
 
-// Holds the three tabs and the dock that switches between them.
+// Holds the three tabs, the dock that switches between them, and the key that
+// adds a task.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -24,6 +26,7 @@ class _HomeShellState extends State<HomeShell> {
   static const _weekTab = 1;
   static const _allTab = 2;
 
+  // Finds the add key again, because the page for a new task grows out of it.
   final _addKey = GlobalKey();
   late final AppLifecycleListener _lifecycle;
   int _tab = 0;
@@ -50,6 +53,7 @@ class _HomeShellState extends State<HomeShell> {
     final key = _addKey.currentContext!.findRenderObject()! as RenderBox;
     final route = ExpandRoute<bool>(
       from: key.localToGlobal(Offset.zero) & key.size,
+      radius: AddKey.radius,
       page: AddTaskScreen(
         initialDate: _tab == _weekTab
             ? _selectedDay
@@ -72,21 +76,33 @@ class _HomeShellState extends State<HomeShell> {
       child: Scaffold(
         // The pages scroll on below the dock.
         extendBody: true,
-        body: Backdrop(
-          child: _TabPages(
-            index: _tab,
-            children: [
-              TodayScreen(onAdd: _addTask, onSeeAll: () => _openTab(_allTab)),
-              WeekScreen(
-                selectedDay: _selectedDay,
-                onDaySelected: (day) => setState(() => _selectedDay = day),
-              ),
-              // Not const, because it has to be built again on another day.
-              TaskListScreen(),
-            ],
-          ),
-        ),
+        // Nobody types here, so the keyboard of another page moves nothing.
+        resizeToAvoidBottomInset: false,
+        body: Backdrop(child: Builder(builder: _pages)),
         bottomNavigationBar: Builder(builder: _dock),
+        floatingActionButton: AddKey(key: _addKey, onTap: _addTask),
+        floatingActionButtonLocation: const AddKeyLocation(),
+      ),
+    );
+  }
+
+  Widget _pages(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return MediaQuery(
+      data: media.copyWith(
+        padding: media.padding + EdgeInsets.only(bottom: AddKey.coverOn(media)),
+      ),
+      child: _TabPages(
+        index: _tab,
+        children: [
+          TodayScreen(onAdd: _addTask, onSeeAll: () => _openTab(_allTab)),
+          WeekScreen(
+            selectedDay: _selectedDay,
+            onDaySelected: (day) => setState(() => _selectedDay = day),
+          ),
+          // Not const, because it has to be built again on another day.
+          TaskListScreen(),
+        ],
       ),
     );
   }
@@ -101,8 +117,6 @@ class _HomeShellState extends State<HomeShell> {
     return Dock(
       index: _tab,
       onSelected: _openTab,
-      onAdd: _addTask,
-      addKey: _addKey,
       today: now,
       load: [
         for (var i = 0; i < 7; i++) provider.onDay(addDays(start, i)).length,

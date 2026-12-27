@@ -7,6 +7,9 @@ import 'package:task_manager/models/task.dart';
 import 'package:task_manager/providers/task_provider.dart';
 import 'package:task_manager/utils/date_labels.dart';
 import 'package:task_manager/widgets/app_logo.dart';
+import 'package:task_manager/widgets/dock.dart';
+import 'package:task_manager/widgets/key_button.dart';
+import 'package:task_manager/widgets/surface.dart';
 import 'package:task_manager/widgets/time_dial.dart';
 
 void main() {
@@ -109,6 +112,10 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(AppLogo), findsOneWidget);
     expect(find.text('ToDos'), findsOneWidget);
+    // The button is closer to the words than to the edge of the screen.
+    final words = tester.getRect(find.textContaining('Cross out someday'));
+    final button = tester.getRect(find.byType(KeyButton));
+    expect(button.top - words.bottom, lessThan(844 - button.bottom));
 
     await tester.drag(find.text('Someday'), const Offset(260, 0));
     await tester.pumpAndSettle();
@@ -228,6 +235,9 @@ void main() {
     expect(provider.tasks.singleWhere((t) => t.isDone).title, 'Task 3');
     expect(inFront('Task 1'), findsOneWidget);
 
+    // The message with Undo covers the end of the pile until it goes away.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('See 2 more'));
     await tester.pumpAndSettle();
     expect(find.text('All tasks'), findsOneWidget);
@@ -353,6 +363,67 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Nothing yet'), findsOneWidget);
+  });
+
+  // The panel of the navigation bar, without the space around it.
+  Rect barOf(WidgetTester tester) => tester.getRect(
+    find
+        .descendant(of: find.byType(Dock), matching: find.byType(Surface))
+        .first,
+  );
+
+  testWidgets('the add key hides neither the bar, a task, nor Undo', (
+    tester,
+  ) async {
+    final provider = await openApp(tester);
+    final today = DateUtils.dateOnly(DateTime.now());
+    for (var i = 1; i <= 12; i++) {
+      provider.addTask('Task $i', date: today);
+    }
+    final key = tester.getRect(find.byTooltip('Add task'));
+    expect(key.bottom, lessThan(barOf(tester).top));
+
+    for (final (tab, last) in [
+      ('Today', 'See 8 more'),
+      ('Week', 'Task 12'),
+      ('All', 'Task 12'),
+    ]) {
+      await openTab(tester, tab);
+      await tester.dragFrom(const Offset(195, 400), const Offset(0, -3000));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.text(last)).bottom, lessThan(key.top));
+    }
+
+    await tester.tap(find.byTooltip('Delete "Task 12"'));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('Undo')).bottom, lessThan(key.top));
+  });
+
+  testWidgets('the add key is next to the bar on a wide screen', (
+    tester,
+  ) async {
+    await openApp(tester, size: const Size(844, 390));
+    final key = tester.getRect(find.byTooltip('Add task'));
+    final bar = barOf(tester);
+    expect(key.left, greaterThan(bar.right));
+    expect(key.center.dy, bar.center.dy);
+  });
+
+  testWidgets('the keyboard does not push the add key up', (tester) async {
+    await openApp(tester, animations: true);
+    final key = find.byTooltip('Add task');
+    final place = tester.getRect(key);
+    await tester.tap(key);
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pump();
+
+    // The page shrinks back into the key while the keyboard is still open.
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getRect(key), place);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('pulling the dial sets a time in quarters of an hour', (

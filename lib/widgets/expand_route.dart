@@ -7,15 +7,16 @@ import '../theme/app_theme.dart';
 // A page that grows out of the key that opens it, and shrinks back into it when
 // it closes.
 class ExpandRoute<T> extends PageRouteBuilder<T> {
-  ExpandRoute({required this.from, required Widget page})
+  ExpandRoute({required this.from, required this.radius, required Widget page})
     : super(
         transitionDuration: const Duration(milliseconds: 420),
         reverseTransitionDuration: const Duration(milliseconds: 340),
         pageBuilder: (_, _, _) => page,
       );
 
-  // Where the key is on the screen.
+  // Where the key is on the screen, and how round its corners are.
   final Rect from;
+  final double radius;
 
   @override
   Widget buildTransitions(
@@ -55,7 +56,7 @@ class ExpandRoute<T> extends PageRouteBuilder<T> {
         Positioned.fromRect(
           rect: box,
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(lerpDouble(20, 0, size)!),
+            borderRadius: BorderRadius.circular(lerpDouble(radius, 0, size)!),
             child: Stack(
               fit: StackFit.expand,
               children: [
