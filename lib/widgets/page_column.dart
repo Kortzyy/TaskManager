@@ -18,11 +18,10 @@ class PageColumn extends StatelessWidget {
 
   // The space on either side of the column, for a part of a page that has to
   // leave it free by itself.
-  static double sideOf(BuildContext context) =>
-      sideFor(MediaQuery.sizeOf(context).width);
-
-  static double sideFor(double screenWidth) =>
-      math.max(0, (screenWidth - AppGrid.columnWidth) / 2) + AppGrid.margin;
+  static double sideOf(BuildContext context) {
+    final spare = MediaQuery.sizeOf(context).width - AppGrid.columnWidth;
+    return math.max(0, spare / 2) + AppGrid.margin;
+  }
 
   @override
   Widget build(BuildContext context) {

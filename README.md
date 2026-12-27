@@ -9,7 +9,7 @@ A simple, modern task manager built with Flutter and Provider.
 - **Today:** a pile of cards with the next task in front. Drag across its title to cross it out, or tap the check. Tap another card to bring it to the front.
 - **Week:** how full each day is. Every block is a task: filled when it is done, outlined when it isn't, and red when it is overdue. Tap a day, or slide over the days, to see the tasks.
 - **All:** every task, grouped into overdue, today, coming up, and no date. Finished tasks have their own side. Swipe left or tap the bin to delete a task, and tap **Undo** if you change your mind.
-- **New task:** tap **+** on any tab, then write a title. The day and time are optional. Pull the dial to set the time in steps of 15 minutes. When you add a task from the Week tab, it starts on the day that is open there.
+- **New task:** a title, with an optional day and time. Pull the dial to set the time in steps of 15 minutes. When you add a task from the Week tab, it starts on the day that is open there.
 
 Tasks are kept in memory only, so the list is empty again each time the app restarts.
 
@@ -45,7 +45,7 @@ lib/
   screens/          Welcome, Today, Week, All, and New task
   theme/            Colors, text styles, and the alignment grid
   utils/            Date labels and vibrations
-  widgets/          Logo, dock, add key, task pile, day sheet, time dial, and their parts
+  widgets/          Logo, dock, task pile, day sheet, time dial, and their parts
 assets/fonts/       Bricolage Grotesque font files
 test/               Widget and logic tests
 ```
@@ -55,7 +55,6 @@ Buttons, pickers, and the other Material parts come from Flutter's [material_ui]
 ## Design rules
 
 - **One column:** every screen sits in a `PageColumn`, and so does the `Dock` at the bottom. Words start on the left margin, and controls end on the right margin.
-- **The + floats:** `AddKey` sits above the dock, in line with the checks. Every page leaves room for it at its end, so it never hides the last task. On a wide screen it sits next to the dock instead.
 - **Dark pages, violet accents:** pages are dark navy with an indigo light in the top-left corner. Violet is kept for buttons, checks, and whatever is open or selected.
 - **Lit from above:** cards, keys, and the dock are drawn by `Surface`, with a bright rim at the top and a shadow below. A `KeyButton` goes down when you press it.
 - **Crossing out:** `CrossOut` follows your finger and `StrikeText` draws the line. If you let go past halfway, the line finishes by itself.

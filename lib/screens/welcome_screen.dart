@@ -139,61 +139,54 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                   constraints.maxHeight - padding.vertical,
                 ),
               ),
-              child: IntrinsicHeight(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _name(),
-                    // The words stand in the middle. The button is closer to
-                    // them than to the edge of the screen, which is easier to
-                    // reach with a thumb.
-                    const Spacer(flex: 10),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 32),
-                      child: _words(strike, size),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const AppLogo(size: 44),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'ToDos',
+                          style: AppText.heading.copyWith(fontSize: 24),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 32),
+                    child: _words(strike, size),
+                  ),
+                  SizedBox(
+                    height: 64,
+                    child: KeyButton(
+                      onTap: crossOut,
+                      style: SurfaceStyle.violetKey,
+                      radius: 22,
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 24),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Start today',
+                                style: AppText.heading,
+                              ),
+                            ),
+                            Icon(Icons.arrow_forward_rounded, size: 28),
+                          ],
+                        ),
+                      ),
                     ),
-                    const Spacer(flex: 3),
-                    _startButton(crossOut),
-                    const Spacer(flex: 7),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
         );
       },
-    );
-  }
-
-  Widget _name() {
-    return Row(
-      children: [
-        const AppLogo(size: 44),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text('ToDos', style: AppText.heading.copyWith(fontSize: 24)),
-        ),
-      ],
-    );
-  }
-
-  Widget _startButton(VoidCallback crossOut) {
-    return SizedBox(
-      height: 64,
-      child: KeyButton(
-        onTap: crossOut,
-        style: SurfaceStyle.violetKey,
-        radius: 22,
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 24),
-          child: Row(
-            children: [
-              Expanded(child: Text('Start today', style: AppText.heading)),
-              Icon(Icons.arrow_forward_rounded, size: 28),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
