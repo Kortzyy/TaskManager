@@ -5,6 +5,7 @@ import '../models/task.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/date_labels.dart';
+import '../widgets/about_app.dart';
 import '../widgets/animated_rows.dart';
 import '../widgets/page_column.dart';
 import '../widgets/slide_in.dart';
@@ -37,55 +38,76 @@ class _TaskListScreenState extends State<TaskListScreen> {
         if ((group == TaskGroup.done) == _showsDone) group,
     ];
     final isEmpty = _showsDone ? done == 0 : pending == 0;
+    final safe = MediaQuery.paddingOf(context);
 
-    return ListView(
-      padding:
-          MediaQuery.paddingOf(context) +
-          const EdgeInsets.only(top: 20, bottom: 24),
-      children: [
-        const PageColumn(child: PageTitle('All tasks')),
-        const SizedBox(height: 8),
-        PageColumn(
-          child: _Switch(
-            labels: const ['To do', 'Done'],
-            counts: [pending, done],
-            index: _showsDone ? 1 : 0,
-            onSelected: (i) => setState(() => _showsDone = i == 1),
-          ),
-        ),
-        SlideIn(
-          page: _showsDone ? 1 : 0,
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (isEmpty)
-                PageColumn(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 32),
-                    child: Text(
-                      _showsDone
-                          ? 'Finished tasks will show up here.'
-                          : 'Nothing to do. Tap + to add a task.',
-                      style: AppText.title.copyWith(color: AppColors.textMuted),
-                    ),
-                  ),
+              SizedBox(height: safe.top + 20),
+              const PageColumn(child: PageTitle('All tasks')),
+              const SizedBox(height: 8),
+              PageColumn(
+                child: _Switch(
+                  labels: const ['To do', 'Done'],
+                  counts: [pending, done],
+                  index: _showsDone ? 1 : 0,
+                  onSelected: (i) => setState(() => _showsDone = i == 1),
                 ),
-              // The other side starts afresh instead of moving rows around.
-              AnimatedRows(
-                key: ValueKey(_showsDone),
-                rows: [
-                  for (final group in groups)
-                    if (provider.inGroup(group, now) case final tasks
-                        when tasks.isNotEmpty)
-                      _Group(
-                        key: ValueKey(group),
-                        group: group,
-                        tasks: tasks,
-                        now: now,
+              ),
+              SlideIn(
+                page: _showsDone ? 1 : 0,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (isEmpty)
+                      PageColumn(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 32),
+                          child: Text(
+                            _showsDone
+                                ? 'Finished tasks will show up here.'
+                                : 'Nothing to do. Tap + to add a task.',
+                            style: AppText.title.copyWith(
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                        ),
                       ),
-                ],
+                    // The other side starts afresh instead of moving rows
+                    // around.
+                    AnimatedRows(
+                      key: ValueKey(_showsDone),
+                      rows: [
+                        for (final group in groups)
+                          if (provider.inGroup(group, now) case final tasks
+                              when tasks.isNotEmpty)
+                            _Group(
+                              key: ValueKey(group),
+                              group: group,
+                              tasks: tasks,
+                              now: now,
+                            ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ],
+          ),
+        ),
+        // On a short page, the version is at the end of the screen instead of
+        // right below the tasks.
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: EdgeInsets.only(top: 40, bottom: safe.bottom + 24),
+              child: const PageColumn(child: AboutApp()),
+            ),
           ),
         ),
       ],

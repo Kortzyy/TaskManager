@@ -18,13 +18,13 @@ abstract final class Haptics {
   // A key goes down, or a drag has come far enough to let go.
   static void press() => HapticFeedback.lightImpact();
 
-  // A task is finished or saved.
+  // A task is finished or saved, or the update check has an answer.
   static void success() => HapticFeedback.successNotification();
 
   // A task is deleted.
   static void remove() => HapticFeedback.mediumImpact();
 
-  // Something is missing.
+  // Something is missing or has failed.
   static void error() => HapticFeedback.errorNotification();
 
   // Ticks that follow each other too closely turn into a buzz.

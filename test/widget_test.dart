@@ -1,10 +1,18 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:task_manager/main.dart';
 import 'package:task_manager/models/task.dart';
 import 'package:task_manager/providers/task_provider.dart';
+import 'package:task_manager/utils/app_version.dart';
+import 'package:task_manager/utils/browser.dart';
 import 'package:task_manager/utils/date_labels.dart';
 import 'package:task_manager/widgets/app_logo.dart';
 import 'package:task_manager/widgets/dock.dart';
@@ -97,6 +105,59 @@ void main() {
     ),
     matching: find.text(title),
   );
+
+  const releases = 'https://github.com/Kortzyy/TaskManager/releases';
+
+  // What GitHub says about the last release.
+  http.Response release(
+    String tag, {
+    List<String> files = const ['app-release.apk'],
+  }) => http.Response(
+    jsonEncode({
+      'tag_name': tag,
+      'html_url': '$releases/tag/$tag',
+      'assets': [
+        for (final file in files)
+          {
+            'name': file,
+            'browser_download_url': '$releases/download/$tag/$file',
+          },
+      ],
+    }),
+    200,
+  );
+
+  // Taps something while GitHub gives this answer.
+  Future<void> tapWithAnswer(
+    WidgetTester tester,
+    Finder target,
+    MockClientHandler answer,
+  ) => http.runWithClient(() => tester.tap(target), () => MockClient(answer));
+
+  Future<void> checkForUpdates(
+    WidgetTester tester,
+    MockClientHandler answer,
+  ) async {
+    final key = find.text('Check for updates', skipOffstage: false);
+    await tester.ensureVisible(key);
+    await tester.pumpAndSettle();
+    await tapWithAnswer(tester, key, answer);
+    await tester.pumpAndSettle();
+  }
+
+  // Every link that the app opened. Without [hasBrowser] it can't open any.
+  List<String> recordLinks(WidgetTester tester, {bool hasBrowser = true}) {
+    final opened = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(Browser.channel, (call) async {
+      if (hasBrowser) opened.add('${call.arguments}');
+      return hasBrowser;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(Browser.channel, null),
+    );
+    return opened;
+  }
 
   testWidgets('dragging across "Someday" opens the app', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -395,6 +456,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getRect(find.text(last)).bottom, lessThan(key.top));
     }
+    final update = find.ancestor(
+      of: find.text('Check for updates'),
+      matching: find.byType(KeyButton),
+    );
+    expect(tester.getRect(update).bottom, lessThan(key.top));
 
     await tester.tap(find.byTooltip('Delete "Task 12"'));
     await tester.pumpAndSettle();
@@ -490,6 +556,8 @@ void main() {
         );
       await tester.pumpAndSettle();
       await openTab(tester, 'All');
+      await checkForUpdates(tester, (_) async => release('v99'));
+      expect(find.text('Download version 99'), findsOneWidget);
       await openTab(tester, 'Week');
       // Other weeks can have a longer title and more buttons.
       for (var i = 0; i < 6; i++) {
@@ -502,6 +570,149 @@ void main() {
       expect(find.text('Save task'), findsOneWidget);
     });
   }
+
+  testWidgets('a newer version can be downloaded', (tester) async {
+    await openApp(tester, animations: true);
+    final links = recordLinks(tester);
+    final felt = recordHaptics(tester);
+    await openTab(tester, 'All');
+    expect(find.text('Version $appVersion'), findsOneWidget);
+
+    late Uri asked;
+    await checkForUpdates(tester, (request) async {
+      asked = request.url;
+      return release('v99');
+    });
+    expect(
+      '$asked',
+      '${releases.replaceFirst('github.com', 'api.github.com/repos')}/latest',
+    );
+    expect(find.text('Check for updates'), findsNothing);
+    expect(felt.last, 'successNotification');
+    expect(links, isEmpty);
+
+    await tester.tap(find.text('Download version 99'));
+    await tester.pumpAndSettle();
+    expect(links, ['$releases/download/v99/app-release.apk']);
+    expect(
+      find.text('Open the downloaded file to install it.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('says so when the app is up to date', (tester) async {
+    await openApp(tester);
+    await openTab(tester, 'All');
+    for (final answer in [
+      release('v$appVersion'),
+      release('v1'),
+      // Nothing has been released yet.
+      http.Response('{"message":"Not Found"}', 404),
+    ]) {
+      await checkForUpdates(tester, (_) async => answer);
+      expect(find.text('You have the latest version.'), findsOneWidget);
+      expect(find.text('Check for updates'), findsOneWidget);
+    }
+  });
+
+  testWidgets('without internet, checking can be tried again', (tester) async {
+    await openApp(tester);
+    final felt = recordHaptics(tester);
+    await openTab(tester, 'All');
+    await checkForUpdates(
+      tester,
+      (_) async => throw const SocketException('No route'),
+    );
+    expect(find.text("Couldn't connect. Check your internet."), findsOneWidget);
+    expect(felt.last, 'errorNotification');
+
+    // The second try gets no answer at all, and one more tap doesn't ask again.
+    var asked = 0;
+    Future<http.Response> neverAnswer(http.Request request) {
+      asked++;
+      return Completer<http.Response>().future;
+    }
+
+    await checkForUpdates(tester, neverAnswer);
+    expect(find.text("Couldn't connect. Check your internet."), findsNothing);
+    await tapWithAnswer(tester, find.text('Checking…'), neverAnswer);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(asked, 1);
+    expect(find.text("Couldn't connect. Check your internet."), findsOneWidget);
+
+    await checkForUpdates(tester, (_) async => release('v99'));
+    expect(find.text('Download version 99'), findsOneWidget);
+  });
+
+  testWidgets('opens the page of the releases when GitHub does not answer', (
+    tester,
+  ) async {
+    for (final answer in [
+      http.Response('{"message":"API rate limit exceeded"}', 403),
+      http.Response('<html>', 502),
+      http.Response('<html>', 200),
+      release('no-number'),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      await openApp(tester);
+      final links = recordLinks(tester);
+      await openTab(tester, 'All');
+      await checkForUpdates(tester, (_) async => answer);
+      expect(find.text("Couldn't check right now."), findsOneWidget);
+      await tester.tap(find.text('Open the download page'));
+      await tester.pumpAndSettle();
+      expect(links, ['$releases/latest'], reason: answer.body);
+      // After that, the app can ask again.
+      expect(find.text('Check for updates'), findsOneWidget);
+    }
+  });
+
+  testWidgets('copies the link on a phone without a browser', (tester) async {
+    await openApp(tester);
+    recordLinks(tester, hasBrowser: false);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    await openTab(tester, 'All');
+    // Without exactly one APK, the page of the release shows what there is.
+    await checkForUpdates(tester, (_) async => release('v99', files: const []));
+    await tester.tap(find.text('Download version 99'));
+    await tester.pumpAndSettle();
+    expect(copied, '$releases/tag/v99');
+    expect(find.text('Link copied. Paste it in your browser.'), findsOneWidget);
+  });
+
+  test('the version in the app is the version in pubspec.yaml', () {
+    final version = RegExp(
+      r'^version: (\S+)\+(\d+)$',
+      multiLine: true,
+    ).firstMatch(File('pubspec.yaml').readAsStringSync())!;
+    expect(versionIn(version[1]!), appVersion);
+    // Android only installs an update with a higher number than the last one.
+    expect(version[2], appVersion.split('.').first);
+  });
+
+  test('versions are compared by their numbers', () {
+    expect(versionIn('v13'), '13');
+    expect(versionIn('v13.0.0'), '13');
+    expect(versionIn('ToDos 13.10'), '13.10');
+    expect(() => versionIn('latest'), throwsFormatException);
+
+    expect(isNewer('13', '12'), isTrue);
+    expect(isNewer('12', '12'), isFalse);
+    expect(isNewer('9', '12'), isFalse);
+    expect(isNewer('12.1', '12'), isTrue);
+    expect(isNewer('12.10', '12.9'), isTrue);
+    expect(isNewer('12', '12.1'), isFalse);
+  });
 
   test('deadlines decide which group a task is in', () {
     final now = DateTime(2026, 5, 10, 12);

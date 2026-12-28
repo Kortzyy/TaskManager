@@ -10,8 +10,11 @@ A simple, modern task manager built with Flutter and Provider.
 - **Week:** how full each day is. Every block is a task: filled when it is done, outlined when it isn't, and red when it is overdue. Tap a day, or slide over the days, to see the tasks.
 - **All:** every task, grouped into overdue, today, coming up, and no date. Finished tasks have their own side. Swipe left or tap the bin to delete a task, and tap **Undo** if you change your mind.
 - **New task:** tap **+** on any tab, then write a title. The day and time are optional. Pull the dial to set the time in steps of 15 minutes. When you add a task from the Week tab, it starts on the day that is open there.
+- **Updates:** the end of the **All** tab shows the version of the app. Tap **Check for updates** there, and if there is a newer version, the same button downloads it.
 
 Tasks are kept in memory only, so the list is empty again each time the app restarts.
+
+The app goes online only when you tap **Check for updates**. It asks GitHub for the last release, and sends nothing about your tasks.
 
 ## Run the app
 
@@ -35,6 +38,24 @@ flutter analyze
 flutter test
 ```
 
+## Release a new version
+
+**Check for updates** compares the version of the app with the last [release](https://github.com/Kortzyy/TaskManager/releases) on GitHub. For every new version:
+
+1. Raise the number in two places: `version` in `pubspec.yaml`, for example `13.0.0+13`, and `appVersion` in `lib/utils/app_version.dart`, for example `13`. `flutter test` checks that they match.
+2. Push the change, then build the APK with `flutter build apk --release`.
+3. Open [New release](https://github.com/Kortzyy/TaskManager/releases/new) and create a tag with the same number, such as `v13`. Attach `build/app/outputs/flutter-apk/app-release.apk`, then publish it as the latest release.
+
+Build every release on the same computer. Android only installs an update that is signed with the same key as the installed app, and this project signs with the debug key of your computer.
+
+To see the download button without waiting for a newer release, let the app think that it is an older version. This works once there is a release:
+
+```bash
+flutter run --dart-define=APP_VERSION=1
+```
+
+Google Play doesn't allow apps to update themselves from anywhere else. Before you publish there, let the button open the page of the app on Google Play instead.
+
 ## Project structure
 
 ```
@@ -44,8 +65,8 @@ lib/
   providers/        TaskProvider, which holds the tasks and notifies the UI
   screens/          Welcome, Today, Week, All, and New task
   theme/            Colors, text styles, and the alignment grid
-  utils/            Date labels and vibrations
-  widgets/          Logo, dock, add key, task pile, day sheet, time dial, and their parts
+  utils/            Date labels, vibrations, the version, and the update check
+  widgets/          Logo, dock, add key, update key, task pile, day sheet, time dial, and their parts
 assets/fonts/       Bricolage Grotesque font files
 test/               Widget and logic tests
 ```
@@ -76,9 +97,9 @@ Every vibration comes from `Haptics` in `lib/utils/haptics.dart`, so the same ac
 | --- | --- |
 | `tick` | Another tab, day, or quarter of an hour goes by |
 | `press` | A key goes down, or a drag has gone far enough to let go |
-| `success` | A task is finished or saved |
+| `success` | A task is finished or saved, or the update check has an answer |
 | `remove` | A task is deleted |
-| `error` | The title is missing |
+| `error` | The title is missing, or the update check has failed |
 
 They follow the touch feedback setting of the phone and need no permission. On Android, `success` and `error` need version 11 or newer.
 
