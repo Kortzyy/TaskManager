@@ -620,8 +620,8 @@ void main() {
       final update = find.text('Check for updates', skipOffstage: false);
       await tester.ensureVisible(update);
       await tester.pumpAndSettle();
-      await checkForUpdates(tester, (_) async => release('v99'));
-      expect(find.text('Download version 99'), findsOneWidget);
+      await checkForUpdates(tester, (_) async => release('v99.0.0'));
+      expect(find.text('Download version 99.0.0'), findsOneWidget);
       await openTab(tester, 'Week');
       await tester.tap(find.byTooltip('Notifications'));
       await tester.pumpAndSettle();
@@ -642,7 +642,7 @@ void main() {
 
   testWidgets('a newer version can be downloaded', (tester) async {
     final phone = FakePhone(tester);
-    await openApp(tester, animations: true);
+    await openApp(tester, size: const Size(360, 800), animations: true);
     final felt = recordHaptics(tester);
     await openTab(tester, 'More');
     expect(find.text('Version $appVersion'), findsOneWidget);
@@ -650,7 +650,7 @@ void main() {
     late Uri asked;
     await checkForUpdates(tester, (request) async {
       asked = request.url;
-      return release('v99');
+      return release('v99.0.0');
     });
     expect(
       '$asked',
@@ -660,9 +660,11 @@ void main() {
     expect(felt.last, 'successNotification');
     expect(phone.openedLinks, isEmpty);
 
-    await tester.tap(find.text('Download version 99'));
+    final download = find.text('Download version 99.0.0');
+    expect(tester.getSize(download).height, lessThan(30), reason: 'one line');
+    await tester.tap(download);
     await tester.pumpAndSettle();
-    expect(phone.openedLinks, ['$releases/download/v99/app-release.apk']);
+    expect(phone.openedLinks, ['$releases/download/v99.0.0/app-release.apk']);
     expect(
       find.text('Open the downloaded file to install it.'),
       findsOneWidget,
@@ -674,7 +676,7 @@ void main() {
     await openTab(tester, 'More');
     for (final answer in [
       release('v$appVersion'),
-      release('v1'),
+      release('v1.0.0'),
       // Nothing has been released yet.
       http.Response('{"message":"Not Found"}', 404),
     ]) {
@@ -710,8 +712,8 @@ void main() {
     expect(asked, 1);
     expect(find.text('Check your internet and try again.'), findsOneWidget);
 
-    await checkForUpdates(tester, (_) async => release('v99'));
-    expect(find.text('Download version 99'), findsOneWidget);
+    await checkForUpdates(tester, (_) async => release('v99.0.0'));
+    expect(find.text('Download version 99.0.0'), findsOneWidget);
   });
 
   testWidgets('opens the page of the releases when GitHub does not answer', (
@@ -752,10 +754,13 @@ void main() {
     );
     await openTab(tester, 'More');
     // Without exactly one APK, the page of the release shows what there is.
-    await checkForUpdates(tester, (_) async => release('v99', files: const []));
-    await tester.tap(find.text('Download version 99'));
+    await checkForUpdates(
+      tester,
+      (_) async => release('v99.0.0', files: const []),
+    );
+    await tester.tap(find.text('Download version 99.0.0'));
     await tester.pumpAndSettle();
-    expect(copied, '$releases/tag/v99');
+    expect(copied, '$releases/tag/v99.0.0');
     expect(find.text('Link copied. Paste it in your browser.'), findsOneWidget);
   });
 
@@ -947,26 +952,28 @@ void main() {
 
   test('the version in the app is the version in pubspec.yaml', () {
     final version = RegExp(
-      r'^version: (\S+)\+(\d+)$',
+      r'^version: (\d+\.\d+\.\d+)\+\d+$',
       multiLine: true,
     ).firstMatch(File('pubspec.yaml').readAsStringSync())!;
-    expect(versionIn(version[1]!), appVersion);
-    // Android only installs an update with a higher number than the last one.
-    expect(version[2], appVersion.split('.').first);
+    expect(version[1], appVersion);
   });
 
   test('versions are compared by their numbers', () {
-    expect(versionIn('v13'), '13');
-    expect(versionIn('v13.0.0'), '13');
-    expect(versionIn('ToDos 13.10'), '13.10');
+    expect(versionIn('v1.14.0'), '1.14.0');
+    expect(versionIn('ToDos 1.14.10'), '1.14.10');
+    expect(versionIn('v1.15'), '1.15.0');
+    expect(versionIn('v2'), '2.0.0');
     expect(() => versionIn('latest'), throwsFormatException);
 
-    expect(isNewer('13', '12'), isTrue);
-    expect(isNewer('12', '12'), isFalse);
-    expect(isNewer('9', '12'), isFalse);
-    expect(isNewer('12.1', '12'), isTrue);
-    expect(isNewer('12.10', '12.9'), isTrue);
-    expect(isNewer('12', '12.1'), isFalse);
+    expect(isNewer('1.15.0', '1.14.0'), isTrue);
+    expect(isNewer('1.14.0', '1.14.0'), isFalse);
+    expect(isNewer('1.9.0', '1.14.0'), isFalse);
+    expect(isNewer('1.14.1', '1.14.0'), isTrue);
+    expect(isNewer('1.14.10', '1.14.9'), isTrue);
+    expect(isNewer('1.14.0', '1.14.1'), isFalse);
+    expect(isNewer('2.0.0', '1.99.9'), isTrue);
+    expect(isNewer('1.99.9', '2.0.0'), isFalse);
+    expect(isNewer('1.14.0', '1'), isTrue);
   });
 
   test('deadlines decide which group a task is in', () {

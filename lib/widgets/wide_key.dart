@@ -44,9 +44,22 @@ class WideKey extends StatelessWidget {
               key: ValueKey(label),
               children: [
                 Expanded(
-                  child: Text(
-                    label,
-                    style: context.text.title.copyWith(color: color),
+                  // Words that are just too long for one line get a little
+                  // smaller instead of taking two.
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: constraints.maxWidth / 0.8,
+                        ),
+                        child: Text(
+                          label,
+                          style: context.text.title.copyWith(color: color),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),

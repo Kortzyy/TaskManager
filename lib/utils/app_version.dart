@@ -1,19 +1,24 @@
-// The version of this app. Every patch gets a new number, here and in
-// pubspec.yaml.
+// The version of this app. Every patch gets a new one, here and in
+// pubspec.yaml. The second number goes up when a patch adds something, and the
+// third one when it only fixes something.
 //
 // To see the download button, let the app think that it is an older version:
-// flutter run --dart-define=APP_VERSION=1
-const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '13');
+// flutter run --dart-define=APP_VERSION=1.0.0
+const appVersion = String.fromEnvironment(
+  'APP_VERSION',
+  defaultValue: '1.14.0',
+);
 
-// The version in the tag of a release: 13 for v13, and also for v13.0.0.
+// The version in the tag of a release, always with three numbers: 1.14.0 for
+// v1.14.0, and also for v1.14.
 String versionIn(String tag) {
   final number = RegExp(r'\d+(\.\d+)*').stringMatch(tag);
   if (number == null) throw FormatException('There is no version in it', tag);
-  return number.replaceFirst(RegExp(r'(\.0+)+$'), '');
+  return [...number.split('.'), '0', '0'].take(3).join('.');
 }
 
 // Whether [version] came out after [other]. The parts of a version are numbers,
-// so 12.10 came out after 12.9.
+// so 1.10.0 came out after 1.9.0.
 bool isNewer(String version, String other) {
   final a = version.split('.');
   final b = other.split('.');

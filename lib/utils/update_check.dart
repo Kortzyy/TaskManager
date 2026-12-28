@@ -37,7 +37,7 @@ class NoAnswer extends UpdateResult {
 }
 
 // Asks GitHub for the last release of the app. The tag of a release is its
-// version, such as v13, and the APK file is attached to it.
+// version, such as v1.14.0, and the APK file is attached to it.
 Future<UpdateResult> checkForUpdate() async {
   final http.Response response;
   try {

@@ -43,16 +43,25 @@ flutter test
 
 **Check for updates** compares the version of the app with the last [release](https://github.com/Kortzyy/TaskManager/releases) on GitHub. For every new version:
 
-1. Raise the number in two places: `version` in `pubspec.yaml`, for example `14.0.0+14`, and `appVersion` in `lib/utils/app_version.dart`, for example `14`. `flutter test` checks that they match.
+1. Raise the version in two places: `version` in `pubspec.yaml`, for example `1.15.0+15`, and `appVersion` in `lib/utils/app_version.dart`, for example `1.15.0`. `flutter test` checks that they match.
 2. Push the change, then build the APK with `flutter build apk --release`.
-3. Open [New release](https://github.com/Kortzyy/TaskManager/releases/new) and create a tag with the same number, such as `v14`. Attach `build/app/outputs/flutter-apk/app-release.apk`, then publish it as the latest release.
+3. Open [New release](https://github.com/Kortzyy/TaskManager/releases/new) and create a tag with the same version, such as `v1.15.0`. Attach `build/app/outputs/flutter-apk/app-release.apk`, then publish it as the latest release.
+
+Which number to raise in a version like `1.14.0+14`:
+
+| Number | When it goes up |
+| --- | --- |
+| **1**.14.0 | The app changes completely. The two numbers after it start at 0 again. |
+| 1.**14**.0 | Something new is added. The number after it starts at 0 again. |
+| 1.14.**0** | Something is only fixed or adjusted. |
+| +**14** | Every time, by one. Android refuses an update with a lower number than the installed app. |
 
 Build every release on the same computer. Android only installs an update that is signed with the same key as the installed app, and this project signs with the debug key of your computer.
 
 To see the download button without waiting for a newer release, let the app think that it is an older version. This works once there is a release:
 
 ```bash
-flutter run --dart-define=APP_VERSION=1
+flutter run --dart-define=APP_VERSION=1.0.0
 ```
 
 Google Play doesn't allow apps to update themselves from anywhere else. Before you publish there, let the button open the page of the app on Google Play instead.
