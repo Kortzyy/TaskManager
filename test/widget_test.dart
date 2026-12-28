@@ -274,6 +274,25 @@ void main() {
     expect(logo.center.dy, moreOrLessEquals(title.center.dy, epsilon: 4));
   });
 
+  testWidgets('every tab has the logo and the bell in the same place', (
+    tester,
+  ) async {
+    // The More tab has the logo a second time, further down.
+    (Rect, Rect) places() => (
+      tester.getRect(find.byType(AppLogo).first),
+      tester.getRect(find.byTooltip('Notifications')),
+    );
+    for (final textScale in [1.0, 1.6]) {
+      await openApp(tester, textScale: textScale);
+      final onToday = places();
+      for (final tab in ['Week', 'All', 'More']) {
+        await openTab(tester, tab);
+        expect(places(), onToday, reason: '$tab at $textScale');
+      }
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('adds a task and shows it on every tab', (tester) async {
     final provider = await openApp(tester);
     expect(find.text('Nothing yet'), findsOneWidget);
@@ -666,6 +685,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('This week'), findsOneWidget);
     expect(find.text('Dentist'), findsNothing);
+  });
+
+  testWidgets('the title of the Week tab makes room for the way back', (
+    tester,
+  ) async {
+    await openApp(tester, size: const Size(360, 800), animations: true);
+    await openTab(tester, 'Week');
+    Rect title() => tester.getRect(find.text('This week'));
+    final logo = tester.getRect(find.byType(AppLogo));
+    final start = title();
+
+    // Taps something, and looks at the title until everything has come to rest.
+    Future<void> tapAndWatch(Finder target) async {
+      await tester.tap(target);
+      for (var i = 0; i < 60; i++) {
+        final before = title().width;
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(title().width, moreOrLessEquals(before, epsilon: 8));
+        expect(tester.getRect(find.byType(AppLogo)), logo);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    final today = DateTime.now().weekday;
+    final backToToday = find.byTooltip('Back to today');
+    expect(backToToday, findsNothing);
+    await tapAndWatch(find.text(today == DateTime.sunday ? 'Mon' : 'Sun'));
+    expect(title().width, lessThan(start.width));
+    expect(title().right, lessThan(tester.getRect(backToToday).left));
+
+    await tapAndWatch(backToToday);
+    expect(title(), start);
+    expect(backToToday, findsNothing);
   });
 
   testWidgets('sliding over the days opens them', (tester) async {

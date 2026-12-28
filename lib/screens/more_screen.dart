@@ -21,7 +21,13 @@ class MoreScreen extends StatelessWidget {
           MediaQuery.paddingOf(context) +
           const EdgeInsets.only(top: 20, bottom: 24),
       children: const [
-        PageColumn(child: PageTitle('More', trailing: BellKey())),
+        PageColumn(
+          child: PageTitle(
+            'More',
+            leading: PageTitle.logo,
+            trailing: BellKey(),
+          ),
+        ),
         SizedBox(height: 16),
         PageColumn(child: _Card(child: _LightMode())),
         SizedBox(height: 16),

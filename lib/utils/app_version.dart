@@ -6,7 +6,7 @@
 // flutter run --dart-define=APP_VERSION=1.0.0
 const appVersion = String.fromEnvironment(
   'APP_VERSION',
-  defaultValue: '1.15.0',
+  defaultValue: '1.15.1',
 );
 
 // The version in the tag of a release, always with three numbers: 1.14.0 for

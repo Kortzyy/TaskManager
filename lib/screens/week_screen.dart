@@ -10,6 +10,7 @@ import '../widgets/day_sheet.dart';
 import '../widgets/dock_icons.dart';
 import '../widgets/key_button.dart';
 import '../widgets/page_column.dart';
+import '../widgets/spring.dart';
 
 // The Week tab: how full each day is, and the tasks of the day that is open.
 class WeekScreen extends StatelessWidget {
@@ -106,12 +107,8 @@ class _WeekHeader extends StatelessWidget {
       children: [
         PageTitle(
           title,
-          trailing: Row(
-            children: [
-              if (onToday != null) ...[_todayKey(), const SizedBox(width: 8)],
-              const BellKey(),
-            ],
-          ),
+          leading: PageTitle.logo,
+          trailing: Row(children: [_todayKey(), const BellKey()]),
         ),
         Row(
           children: [
@@ -150,20 +147,42 @@ class _WeekHeader extends StatelessWidget {
     );
   }
 
-  Widget _todayKey() => SizedBox.fromSize(
-    size: BellKey.size,
-    child: KeyButton(
-      onTap: onToday!,
-      radius: BellKey.radius,
-      tooltip: 'Back to today',
-      child: Center(
-        child: DockIconView(
-          icon: DockIcon.today,
-          selected: false,
-          today: DateTime.now(),
+  // While another day is open, this key stands next to the bell. It comes out
+  // from behind the bell, so that a long title makes room for it bit by bit.
+  Widget _todayKey() => Spring(
+    value: onToday == null ? 0 : 1,
+    bounce: 0,
+    builder: (context, value) {
+      final shown = value.clamp(0.0, 1.0);
+      if (shown == 0) return const SizedBox();
+      return IgnorePointer(
+        ignoring: onToday == null,
+        child: Opacity(
+          opacity: shown,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            widthFactor: shown,
+            child: Container(
+              width: BellKey.size.width,
+              height: BellKey.size.height,
+              margin: const EdgeInsets.only(right: 8),
+              child: KeyButton(
+                onTap: () => onToday?.call(),
+                radius: BellKey.radius,
+                tooltip: 'Back to today',
+                child: Center(
+                  child: DockIconView(
+                    icon: DockIcon.today,
+                    selected: false,
+                    today: DateTime.now(),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
-      ),
-    ),
+      );
+    },
   );
 
   Widget _arrow(String tooltip, IconData icon, VoidCallback onTap) =>

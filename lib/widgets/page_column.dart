@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'app_logo.dart';
 
 // The one column that every screen is laid out in. It is centered on wide
 // windows and keeps the same margins everywhere.
@@ -61,6 +62,9 @@ class PageTitle extends StatelessWidget {
   // The space above it, below the status bar of the phone.
   static const top = 20.0;
 
+  // Every tab has the logo on the left of its title.
+  static const logo = AppLogo(size: 40);
+
   final String text;
   final Object? heroTag;
   final Widget? leading;
@@ -69,30 +73,26 @@ class PageTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final title = Text(text, maxLines: 1, style: context.text.display(size));
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: height),
+    return SizedBox(
+      height: height,
       child: Row(
         children: [
+          if (leading != null) ...[leading!, const SizedBox(width: 12)],
           Expanded(
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Row(
-                children: [
-                  if (leading != null) ...[leading!, const SizedBox(width: 12)],
-                  Semantics(
-                    header: true,
-                    child: heroTag == null
-                        ? title
-                        : Hero(
-                            tag: heroTag!,
-                            child: Material(
-                              type: MaterialType.transparency,
-                              child: title,
-                            ),
-                          ),
-                  ),
-                ],
+              child: Semantics(
+                header: true,
+                child: heroTag == null
+                    ? title
+                    : Hero(
+                        tag: heroTag!,
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: title,
+                        ),
+                      ),
               ),
             ),
           ),

@@ -44,18 +44,18 @@ flutter test
 
 **Check for updates** compares the version of the app with the last [release](https://github.com/Kortzyy/TaskManager/releases) on GitHub. For every new version:
 
-1. Raise the version in two places: `version` in `pubspec.yaml`, for example `1.16.0+17`, and `appVersion` in `lib/utils/app_version.dart`, for example `1.16.0`. `flutter test` checks that they match.
+1. Raise the version in two places: `version` in `pubspec.yaml`, for example `1.16.0+18`, and `appVersion` in `lib/utils/app_version.dart`, for example `1.16.0`. `flutter test` checks that they match.
 2. Push the change, then build the APK with `flutter build apk --release`.
 3. Open [New release](https://github.com/Kortzyy/TaskManager/releases/new) and create a tag with the same version, such as `v1.16.0`. Attach `build/app/outputs/flutter-apk/app-release.apk`, then publish it as the latest release.
 
-Which number to raise in a version like `1.15.0+16`:
+Which number to raise in a version like `1.15.1+17`:
 
 | Number | When it goes up |
 | --- | --- |
-| **1**.15.0 | The app changes completely. The two numbers after it start at 0 again. |
-| 1.**15**.0 | Something new is added. The number after it starts at 0 again. |
-| 1.15.**0** | Something is only fixed or adjusted. |
-| +**16** | Every time, by one. Android refuses an update with a lower number than the installed app. |
+| **1**.15.1 | The app changes completely. The two numbers after it start at 0 again. |
+| 1.**15**.1 | Something new is added. The number after it starts at 0 again. |
+| 1.15.**1** | Something is only fixed or adjusted. |
+| +**17** | Every time, by one. Android refuses an update with a lower number than the installed app. |
 
 Build every release on the same computer. Android only installs an update that is signed with the same key as the installed app, and this project signs with the debug key of your computer.
 
@@ -92,7 +92,7 @@ Buttons, pickers, and the other Material parts come from Flutter's [material_ui]
 
 - **One column:** every screen sits in a `PageColumn`, and so does the `Dock` at the bottom. Words start on the left margin, and controls end on the right margin.
 - **The + floats:** on Today, Week, and All, `AddKey` sits above the dock, in line with its right edge. Every page leaves room for it at its end, so it never hides the last task. On a wide screen it sits next to the dock instead.
-- **The bell:** every tab starts with a `PageTitle` that ends with a `BellKey`, so the bell is always in the same place.
+- **The logo and the bell:** every tab starts with a `PageTitle` that has the logo on its left and a `BellKey` on its right, so both are always in the same place.
 - **Buttons of a task:** `TaskButtons` has the pin, the pencil, and the bin, in this order. In a list they are in the lower right of the row, below the check.
 - **Dark and light:** a widget takes its colors from `context.colors`, its cards and keys from `context.surfaces`, and its text styles from `context.text`. Then it fits both modes. Dark is the default.
 - **Violet accents:** violet is kept for buttons, checks, and whatever is open or selected. It is the same in both modes, and the words on a violet button are always white.

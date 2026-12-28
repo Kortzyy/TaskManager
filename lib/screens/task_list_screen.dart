@@ -68,7 +68,13 @@ class _TaskListScreenState extends State<TaskListScreen> {
           MediaQuery.paddingOf(context) +
           const EdgeInsets.only(top: 20, bottom: 24),
       children: [
-        const PageColumn(child: PageTitle('All tasks', trailing: BellKey())),
+        const PageColumn(
+          child: PageTitle(
+            'All tasks',
+            leading: PageTitle.logo,
+            trailing: BellKey(),
+          ),
+        ),
         const SizedBox(height: 8),
         PageColumn(child: SearchField(controller: widget.search)),
         const SizedBox(height: 12),

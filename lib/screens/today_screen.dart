@@ -5,7 +5,6 @@ import '../models/task.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/date_labels.dart';
-import '../widgets/app_logo.dart';
 import '../widgets/bell_key.dart';
 import '../widgets/page_column.dart';
 import '../widgets/spring.dart';
@@ -38,7 +37,7 @@ class TodayScreen extends StatelessWidget {
           child: PageTitle(
             'Today',
             heroTag: titleHero,
-            leading: const Hero(tag: logoHero, child: AppLogo(size: 40)),
+            leading: const Hero(tag: logoHero, child: PageTitle.logo),
             trailing: Row(
               children: [
                 Text(
