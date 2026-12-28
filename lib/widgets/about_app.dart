@@ -9,8 +9,8 @@ import '../utils/update_check.dart';
 import 'app_logo.dart';
 import 'wide_key.dart';
 
-// What the app is, its version, and a key that looks for a newer one. When
-// there is a newer version, the same key downloads it.
+// What the app is, who made it, its version, and a key that looks for a newer
+// one. When there is a newer version, the same key downloads it.
 class AboutApp extends StatefulWidget {
   const AboutApp({super.key});
 
@@ -116,6 +116,7 @@ class _AboutAppState extends State<AboutApp>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('ToDos', style: text.heading),
+                    Text('By Kortzyy', style: text.caption),
                     Text('Version $appVersion', style: text.caption),
                   ],
                 ),

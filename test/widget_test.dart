@@ -217,7 +217,7 @@ void main() {
   // What GitHub says about the last release.
   http.Response release(
     String tag, {
-    List<String> files = const ['app-release.apk'],
+    List<String> files = const ['ToDos.apk'],
   }) => http.Response(
     jsonEncode({
       'tag_name': tag,
@@ -937,6 +937,7 @@ void main() {
     await openApp(tester, size: const Size(360, 800), animations: true);
     final felt = recordHaptics(tester);
     await openTab(tester, 'More');
+    expect(find.text('By Kortzyy'), findsOneWidget);
     expect(find.text('Version $appVersion'), findsOneWidget);
 
     late Uri asked;
@@ -956,7 +957,7 @@ void main() {
     expect(tester.getSize(download).height, lessThan(30), reason: 'one line');
     await tester.tap(download);
     await tester.pumpAndSettle();
-    expect(phone.openedLinks, ['$releases/download/v99.0.0/app-release.apk']);
+    expect(phone.openedLinks, ['$releases/download/v99.0.0/ToDos.apk']);
     expect(
       find.text('Open the downloaded file to install it.'),
       findsOneWidget,

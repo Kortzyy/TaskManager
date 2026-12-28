@@ -1,0 +1,109 @@
+# Publishes the app by itself. After a push to main with a new version, this
+# runs the tests, builds the APK, and puts it in a release, where the app finds
+# it with "Check for updates". A push with the same version publishes nothing.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+# One at a time, so a push never overtakes the one before it.
+concurrency: release
+
+defaults:
+  run:
+    shell: bash # This one also stops when a command inside a pipe fails.
+
+env:
+  FLUTTER_VERSION: 3.50.4
+  # The SHA-256 fingerprint of the key that signs the app. A phone refuses an
+  # update that is signed with another key.
+  FINGERPRINT: 08d8113e2c52198a73a4ace4c6323ce894e0feaa37ecb5f073643e542d1eb900
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Look for a new version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.compare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compare with the last release
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.draft | not) | .tag_name' | sort -V | tail -1)
+          newest=$(printf '%s\n' "$last" "v$version" | sort -V | tail -1)
+          if [[ $newest == "$last" ]]; then
+            echo "::notice::Nothing to publish. The app is version $version, and $last is already out."
+          else
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    name: Build and publish
+    needs: check
+    if: needs.check.outputs.version != ''
+    runs-on: ubuntu-24.04 # It comes with Java 17 and the Android SDK.
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      # The app is signed with the debug key of the computer that made the first
+      # releases. The secret is the file .android/debug.keystore in Base64.
+      - name: Get the signing key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          keystore=~/.android/debug.keystore
+          mkdir -p ~/.android
+          base64 --decode --ignore-garbage <<< "$SIGNING_KEY" > "$keystore" || true
+          fingerprint=$("$JAVA_HOME/bin/keytool" -exportcert -keystore "$keystore" \
+            -storepass android -alias androiddebugkey | sha256sum | cut -d ' ' -f 1) || true
+          if [[ $fingerprint != "$FINGERPRINT" ]]; then
+            echo "::error::The secret SIGNING_KEY is missing, or it isn't the key of the earlier releases. Add it on $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/settings/secrets/actions, then choose Re-run jobs here."
+            exit 1
+          fi
+
+      - name: Get Flutter
+        run: |
+          curl -fsSL --retry 3 "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_$FLUTTER_VERSION-stable.tar.xz" |
+            tar -xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Run the tests
+        run: flutter test
+
+      - name: Build the APK
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk ToDos.apk
+
+      - name: Check the signature
+        run: |
+          # The first version of apksigner that can read the file is enough.
+          for tools in "$ANDROID_HOME"/build-tools/*; do
+            "$tools/apksigner" verify --print-certs ToDos.apk && break
+          done > signature.txt
+          if ! grep "$FINGERPRINT" signature.txt; then
+            echo "::error::The APK isn't signed with the key of the earlier releases, so phones would refuse it. Nothing was published."
+            exit 1
+          fi
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          sed "s/{version}/$VERSION/g" docs/release-notes.md |
+            gh release create "v$VERSION" ToDos.apk --latest \
+              --target "$GITHUB_SHA" --title "ToDos $VERSION" --notes-file -

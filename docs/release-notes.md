@@ -1,0 +1,31 @@
+<div align="center">
+
+# ToDos {version}
+
+**The to-do list that you cross out with your finger.**
+
+[![Download for Android](https://img.shields.io/badge/Download_for_Android-6C5CFF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Kortzyy/TaskManager/releases/download/v{version}/ToDos.apk)
+
+<img src="https://github.com/Kortzyy/TaskManager/raw/v{version}/docs/preview.png" alt="Screens of the ToDos app" width="100%">
+
+</div>
+
+## What's new in 1.15
+
+| | |
+| --- | --- |
+| **Title and note** | Every task has a title, with a note below it. |
+| **Edit** | Change a task after you save it. |
+| **Pin** | Keep important tasks at the top. |
+| **Search** | Find any task from the All tab. |
+| **Logo** | It is now on every tab. |
+| **About** | It now says who made the app. |
+
+## How to install
+
+1. Tap **Download for Android** above.
+2. Open `ToDos.apk` on your phone.
+3. If Android asks, allow your browser to install apps.
+
+> [!TIP]
+> Already have version 1.14.1 or newer? Open **More** and tap **Check for updates**.

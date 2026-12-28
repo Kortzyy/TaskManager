@@ -12,7 +12,7 @@ A simple, modern task manager built with Flutter and Provider.
 - **New task:** tap **+** on Today, Week, or All, then give the task a title, with a note below it if you like. Enter goes from the title to the note, and starts a new line there. The day and time are optional too. Pull the dial to set the time in steps of 15 minutes. When you add a task from the Week tab, it starts on the day that is open there.
 - **Edit and pin:** tap the pencil of a task to change anything about it. Tap its pin to keep it first on every tab until it is done.
 - **Notifications:** one day before a task is due, your phone reminds you of it, even when the app is closed. The bell in the upper right shows how many reminders are new. Tap it to see what is due within a day and what is overdue.
-- **More:** the last tab has the light mode, what the app is, its version, and **Check for updates**. If there is a newer version, the same button downloads it.
+- **More:** the last tab has the light mode, what the app is, who made it, its version, and **Check for updates**. If there is a newer version, the same button downloads it.
 
 On Android, the app saves your tasks and the light mode on the phone. On other platforms they last until you close the app, and there are no reminders outside the app.
 
@@ -42,28 +42,47 @@ flutter test
 
 ## Release a new version
 
-**Check for updates** compares the version of the app with the last [release](https://github.com/Kortzyy/TaskManager/releases) on GitHub. For every new version:
+GitHub builds and publishes the app by itself. For every new version:
 
-1. Raise the version in two places: `version` in `pubspec.yaml`, for example `1.16.0+18`, and `appVersion` in `lib/utils/app_version.dart`, for example `1.16.0`. `flutter test` checks that they match.
-2. Push the change, then build the APK with `flutter build apk --release`.
-3. Open [New release](https://github.com/Kortzyy/TaskManager/releases/new) and create a tag with the same version, such as `v1.16.0`. Attach `build/app/outputs/flutter-apk/app-release.apk`, then publish it as the latest release.
+1. Raise the version in two places: `version` in `pubspec.yaml`, for example `1.16.0+19`, and `appVersion` in `lib/utils/app_version.dart`, for example `1.16.0`. `flutter test` checks that they match.
+2. Write what is new in `docs/release-notes.md`. This becomes the page of the release, with the version filled in.
+3. Push to `main`.
 
-Which number to raise in a version like `1.15.1+17`:
+`.github/workflows/release.yml` then runs the tests, builds `ToDos.apk`, and publishes it as the latest [release](https://github.com/Kortzyy/TaskManager/releases), where **Check for updates** finds it. You can follow it on the [Actions](https://github.com/Kortzyy/TaskManager/actions) page. If a step fails, nothing is published. A push without a new version doesn't publish anything either.
+
+The workflow builds with the Flutter version in `FLUTTER_VERSION`. When you upgrade Flutter on your computer, change it there too.
+
+Which number to raise in a version like `1.15.2+18`:
 
 | Number | When it goes up |
 | --- | --- |
-| **1**.15.1 | The app changes completely. The two numbers after it start at 0 again. |
-| 1.**15**.1 | Something new is added. The number after it starts at 0 again. |
-| 1.15.**1** | Something is only fixed or adjusted. |
-| +**17** | Every time, by one. Android refuses an update with a lower number than the installed app. |
+| **1**.15.2 | The app changes completely. The two numbers after it start at 0 again. |
+| 1.**15**.2 | Something new is added. The number after it starts at 0 again. |
+| 1.15.**2** | Something is only fixed or adjusted. |
+| +**18** | Every time, by one. Android refuses an update with a lower number than the installed app. |
 
-Build every release on the same computer. Android only installs an update that is signed with the same key as the installed app, and this project signs with the debug key of your computer.
+### The signing key
 
-To see the download button without waiting for a newer release, let the app think that it is an older version. This works once there is a release:
+Android only installs an update that is signed with the same key as the installed app. This app uses the debug key of the computer that made the first releases: the file `.android\debug.keystore` in the home folder. GitHub has a copy of it in the secret `SIGNING_KEY`.
+
+- **Keep a copy of the file in a safe place.** Without it, people have to remove the app before they can install a newer version.
+- **Never share the file or add it to the repository.** Anyone who has it can make an update that phones accept.
+
+To set the secret again, copy the key in PowerShell, then paste it on the [secrets page](https://github.com/Kortzyy/TaskManager/settings/secrets/actions):
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\.android\debug.keystore")) | Set-Clipboard
+```
+
+### Try the download button
+
+To see it without waiting for a newer release, let the app think that it is an older version:
 
 ```bash
 flutter run --dart-define=APP_VERSION=1.0.0
 ```
+
+### Google Play
 
 Google Play doesn't allow apps to update themselves from anywhere else. Before you publish there, let the button open the page of the app on Google Play instead.
 
@@ -83,7 +102,9 @@ lib/
 android/app/src/main/kotlin/
                     The Android side of utils/phone.dart, and the reminders
 assets/fonts/       Bricolage Grotesque font files
+docs/               The picture at the top of this page, and the text of a release
 test/               Widget and logic tests
+.github/workflows/  Publishes a release after a push with a new version
 ```
 
 Buttons, pickers, and the other Material parts come from Flutter's [material_ui](https://pub.dev/packages/material_ui) package. In a new file, import `package:material_ui/material_ui.dart`, because `package:flutter/material.dart` is deprecated.
