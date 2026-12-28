@@ -1,28 +1,70 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../models/task.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/date_labels.dart';
 import '../utils/haptics.dart';
+import '../utils/phone.dart';
 import '../widgets/animated_rows.dart';
 import '../widgets/backdrop.dart';
 import '../widgets/day_strip.dart';
+import '../widgets/expand_route.dart';
 import '../widgets/key_button.dart';
 import '../widgets/page_column.dart';
+import '../widgets/surface.dart';
 import '../widgets/time_dial.dart';
 
-// Collects a title and an optional date and time. It closes with true when the
-// task has been saved.
-// Uses context.read() to call addTask() without listening for changes,
-// since this screen only writes to the Provider, never reads from it.
+// The page for a new task, and for changing one: a title, a note, and an
+// optional date and time. It closes with true when the task has been saved.
+// Uses context.read() to call addTask() or editTask() without listening for
+// changes, since this screen only writes to the Provider, never reads from it.
 class AddTaskScreen extends StatefulWidget {
-  const AddTaskScreen({super.key, required this.initialDate});
+  const AddTaskScreen({super.key, required this.initialDate}) : task = null;
 
-  final DateTime initialDate;
+  AddTaskScreen.edit(Task this.task, {super.key}) : initialDate = task.date;
+
+  final DateTime? initialDate;
+
+  // The task to change, if it isn't a new one.
+  final Task? task;
+
+  // Opens the page out of a key, and lets it land there again.
+  Future<void> open(
+    BuildContext context, {
+    required Rect from,
+    required double radius,
+    required Gradient fill,
+  }) async {
+    final provider = context.read<TaskProvider>();
+    final route = ExpandRoute<bool>(
+      from: from,
+      radius: radius,
+      fill: fill,
+      page: this,
+    );
+    Navigator.of(context).push(route);
+    // The phone confirms a saved task at the moment the page lands in the key.
+    if (await route.completed != true) return;
+    Haptics.success();
+    await _askToNotify(provider.pending);
+  }
+
+  // The first time that there is something to remind you of, the phone asks if
+  // the app may do that. After a refusal, the page behind the bell has a key
+  // to turn the notifications on.
+  static Future<void> _askToNotify(List<Task> tasks) async {
+    final now = DateTime.now();
+    final isUseful = tasks.any((task) => task.remindAt?.isAfter(now) ?? false);
+    if (!isUseful || await Phone.read('asked') != null) return;
+    await Phone.write('asked', 'yes');
+    await Phone.turnOnNotifications(orOpenSettings: false);
+  }
 
   @override
   State<AddTaskScreen> createState() => _AddTaskScreenState();
@@ -37,22 +79,25 @@ class _AddTaskScreenState extends State<AddTaskScreen>
   // How far above the save key the page starts to fade out.
   static const _fade = 24.0;
 
-  final _title = TextEditingController();
+  late final _title = TextEditingController(text: widget.task?.title);
+  late final _note = TextEditingController(text: widget.task?.note);
   final _titleFocus = FocusNode();
+  final _noteFocus = FocusNode();
   late final _shake = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 420),
   );
   Animation<double>? _opening;
   late DateTime? _date = widget.initialDate;
-  TimeOfDay? _time;
+  late TimeOfDay? _time = widget.task?.time;
   bool _titleIsMissing = false;
 
-  // The keyboard waits until the page is fully open. Two things moving at once
-  // would make both of them stutter.
+  // A new task starts with its title. The keyboard waits until the page is fully
+  // open, because two things moving at once would make both of them stutter.
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (widget.task != null) return;
     final opening = ModalRoute.of(context)?.animation;
     if (opening == _opening) return;
     _opening?.removeStatusListener(_onOpened);
@@ -67,7 +112,9 @@ class _AddTaskScreenState extends State<AddTaskScreen>
   void dispose() {
     _opening?.removeStatusListener(_onOpened);
     _title.dispose();
+    _note.dispose();
     _titleFocus.dispose();
+    _noteFocus.dispose();
     _shake.dispose();
     super.dispose();
   }
@@ -98,10 +145,33 @@ class _AddTaskScreenState extends State<AddTaskScreen>
     if (picked != null && mounted) setState(() => _time = picked);
   }
 
+  // Enter goes on from the title to the note. When you paste several lines, the
+  // first one is the title, and the note gets the rest.
+  TextEditingValue _keepOneLine(TextEditingValue old, TextEditingValue typed) {
+    final end = typed.text.indexOf('\n');
+    if (end == -1) return typed;
+    _noteFocus.requestFocus();
+    final place = old.selection;
+    if (place.isValid &&
+        typed.text == old.text.replaceRange(place.start, place.end, '\n')) {
+      return old;
+    }
+    final rest = typed.text.substring(end).trim();
+    if (rest.isNotEmpty) {
+      final note = [rest, if (_note.text.isNotEmpty) _note.text].join('\n');
+      _note.value = TextEditingValue(
+        text: note,
+        selection: TextSelection.collapsed(offset: rest.length),
+      );
+    }
+    return TextEditingValue(
+      text: typed.text.substring(0, end),
+      selection: TextSelection.collapsed(offset: end),
+    );
+  }
+
   void _save() {
-    // Keyboards leave a space behind the last word of a line.
-    final lines = LineSplitter.split(_title.text.trim());
-    final title = lines.map((line) => line.trimRight()).join('\n');
+    final title = _title.text.trim();
     if (title.isEmpty) {
       Haptics.error();
       setState(() => _titleIsMissing = true);
@@ -109,7 +179,15 @@ class _AddTaskScreenState extends State<AddTaskScreen>
       if (!MediaQuery.disableAnimationsOf(context)) _shake.forward(from: 0);
       return;
     }
-    context.read<TaskProvider>().addTask(title, date: _date, time: _time);
+    // Keyboards leave a space behind the last word of a line.
+    final lines = LineSplitter.split(_note.text.trim());
+    final note = lines.map((line) => line.trimRight()).join('\n');
+    final provider = context.read<TaskProvider>();
+    if (widget.task case final task?) {
+      provider.editTask(task.id, title, note: note, date: _date, time: _time);
+    } else {
+      provider.addTask(title, note: note, date: _date, time: _time);
+    }
     Navigator.pop(context, true);
   }
 
@@ -185,7 +263,9 @@ class _AddTaskScreenState extends State<AddTaskScreen>
       children: [
         PageColumn(child: _header()),
         PageColumn(child: _titleField()),
-        const SizedBox(height: 20),
+        const SizedBox(height: 8),
+        PageColumn(child: _noteField()),
+        const SizedBox(height: 16),
         PageColumn(
           child: _SectionTitle(
             'Day',
@@ -223,7 +303,12 @@ class _AddTaskScreenState extends State<AddTaskScreen>
       padding: const EdgeInsets.only(top: 20, bottom: 16),
       child: Row(
         children: [
-          Expanded(child: Text('New task', style: context.text.heading)),
+          Expanded(
+            child: Text(
+              widget.task == null ? 'New task' : 'Edit task',
+              style: context.text.heading,
+            ),
+          ),
           SizedBox(
             width: 50,
             height: AppGrid.touchTarget,
@@ -263,11 +348,12 @@ class _AddTaskScreenState extends State<AddTaskScreen>
             child: TextField(
               controller: _title,
               focusNode: _titleFocus,
-              minLines: 2,
               maxLines: null,
               textCapitalization: TextCapitalization.sentences,
-              // Enter starts a new line. Only the save key saves the task.
+              // This gives the keyboard an Enter key. Only the save key saves
+              // the task.
               textInputAction: TextInputAction.newline,
+              inputFormatters: [TextInputFormatter.withFunction(_keepOneLine)],
               onChanged: (_) {
                 if (_titleIsMissing) setState(() => _titleIsMissing = false);
               },
@@ -276,7 +362,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
               cursorRadius: const Radius.circular(3),
               style: style,
               decoration: InputDecoration.collapsed(
-                hintText: 'What needs doing?',
+                hintText: 'Title',
                 hintStyle: style.copyWith(
                   color: colors.text.withValues(alpha: 0.36),
                 ),
@@ -287,11 +373,39 @@ class _AddTaskScreenState extends State<AddTaskScreen>
           Semantics(
             liveRegion: _titleIsMissing,
             child: Text(
-              _titleIsMissing ? 'Write down what it is first' : '',
+              _titleIsMissing ? 'Give the task a title first' : '',
               style: context.text.caption.copyWith(color: colors.dangerText),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _noteField() {
+    final style = context.text.title.copyWith(
+      fontSize: 17,
+      height: 1.4,
+      fontWeight: FontWeight.w500,
+    );
+    return Surface(
+      style: context.surfaces.track,
+      radius: 20,
+      child: TextField(
+        controller: _note,
+        focusNode: _noteFocus,
+        minLines: 3,
+        maxLines: null,
+        textCapitalization: TextCapitalization.sentences,
+        textInputAction: TextInputAction.newline,
+        cursorColor: context.colors.mark,
+        style: style,
+        decoration: InputDecoration(
+          hintText: 'Note',
+          hintStyle: style.copyWith(color: context.colors.textFaint),
+          border: InputBorder.none,
+          contentPadding: const EdgeInsets.all(16),
+        ),
       ),
     );
   }
@@ -361,13 +475,18 @@ class _AddTaskScreenState extends State<AddTaskScreen>
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    'Save task',
-                    style: context.text.heading.copyWith(
-                      color: AppColors.onPrimary,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      widget.task == null ? 'Save task' : 'Save changes',
+                      style: context.text.heading.copyWith(
+                        color: AppColors.onPrimary,
+                      ),
                     ),
                   ),
                 ),
+                const SizedBox(width: 12),
                 const Icon(
                   Icons.check_rounded,
                   size: 28,

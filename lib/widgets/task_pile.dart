@@ -11,6 +11,7 @@ import 'spring.dart';
 import 'strike_text.dart';
 import 'surface.dart';
 import 'task_actions.dart';
+import 'task_buttons.dart';
 import 'task_check.dart';
 
 // The tasks as a pile of cards. The next one lies in front, with its title in
@@ -116,7 +117,9 @@ class _TaskPileState extends State<TaskPile>
     return LayoutBuilder(
       builder: (context, constraints) {
         final layout = _PileLayout.of(context, constraints.maxWidth);
-        final face = layout.front(front?.title ?? _emptyTitle);
+        final face = front == null
+            ? layout.front(_emptyTitle)
+            : layout.frontOf(front);
         // The keys all have the same type. A card is only recognized by an equal
         // key of that type, and otherwise it would jump instead of move.
         final cards = <Widget>[
@@ -129,7 +132,7 @@ class _TaskPileState extends State<TaskPile>
             isPulled: front != null && front.id == _pulledId,
             front: front == null
                 ? _EmptyFace(
-                    note: widget.hasTasks
+                    hint: widget.hasTasks
                         ? 'Nothing is waiting for you'
                         : 'Add the first thing on your mind',
                     face: face,
@@ -153,7 +156,7 @@ class _TaskPileState extends State<TaskPile>
               front: _TaskFace(
                 task: task,
                 now: widget.now,
-                face: layout.front(task.title),
+                face: layout.frontOf(task),
               ),
               back: _TaskEdge(
                 task: task,
@@ -194,11 +197,11 @@ class _TaskPileState extends State<TaskPile>
                   _LeavingCard(
                     key: ValueKey('leaving ${leaving.id}'),
                     animation: _leave,
-                    height: layout.front(leaving.title).height,
+                    height: layout.frontOf(leaving).height,
                     child: _TaskFace(
                       task: leaving.copyWith(isDone: true),
                       now: widget.now,
-                      face: layout.front(leaving.title),
+                      face: layout.frontOf(leaving),
                     ),
                   ),
               ],
@@ -216,7 +219,13 @@ class _TaskPileState extends State<TaskPile>
 
 // The sizes that depend on the width of the pile and on the text size setting.
 class _PileLayout {
-  const _PileLayout(this.width, this.scaler, this.text, this.edge);
+  const _PileLayout(
+    this.width,
+    this.scaler,
+    this.text,
+    this.noteStyle,
+    this.edge,
+  );
 
   factory _PileLayout.of(BuildContext context, double width) {
     // The type is large already, so it follows the text size setting only up
@@ -229,6 +238,7 @@ class _PileLayout {
       width,
       scaler,
       text,
+      DefaultTextStyle.of(context).style.merge(text.caption),
       lineOf(text.title) + 2 + lineOf(text.caption) + 28,
     );
   }
@@ -236,12 +246,17 @@ class _PileLayout {
   final double width;
   final TextScaler scaler;
   final AppText text;
+  final TextStyle noteStyle;
 
   // How much of a card is visible below the one in front of it.
   final double edge;
 
-  _Face front(String title) => _Face.of(
+  _Face frontOf(Task task) => front(task.title, note: task.note);
+
+  _Face front(String title, {String note = ''}) => _Face.of(
     title,
+    note: note,
+    noteStyle: noteStyle,
     width: width - AppGrid.cardPadding * 2 - 2,
     scaler: scaler,
     text: text,
@@ -249,17 +264,35 @@ class _PileLayout {
 }
 
 // The front of a card, with its title as large as it can be without splitting
-// a word or running over too many lines.
+// a word or running over too many lines, and the start of its note.
 class _Face {
-  const _Face(this.title, this.style, this.maxLines, this.scaler, this.height);
+  const _Face(
+    this.title,
+    this.style,
+    this.maxLines,
+    this.note,
+    this.scaler,
+    this.captionHeight,
+    this.height,
+  );
 
   factory _Face.of(
     String title, {
+    required String note,
+    required TextStyle noteStyle,
     required double width,
     required TextScaler scaler,
     required AppText text,
   }) {
-    late String shown;
+    TextPainter painterFor(String words, TextStyle style, int maxLines) =>
+        TextPainter(
+          text: TextSpan(text: words, style: style),
+          textDirection: TextDirection.ltr,
+          textScaler: scaler,
+          maxLines: maxLines,
+          ellipsis: _dots,
+        );
+
     late TextStyle style;
     late int maxLines;
     late double textHeight;
@@ -271,62 +304,75 @@ class _Face {
     ]) {
       style = text.display(size, height: height);
       maxLines = lines;
-      final painter = TextPainter(
-        text: TextSpan(text: title, style: style),
-        textDirection: TextDirection.ltr,
-        textScaler: scaler,
-        maxLines: maxLines,
-        ellipsis: _dots,
-      )..layout(maxWidth: width);
-      shown = _shownBy(painter, title);
+      final painter = painterFor(title, style, maxLines)..layout();
+      // This is only sure to be a whole word while there is no limit.
+      final longestWord = painter.minIntrinsicWidth;
+      painter.layout(maxWidth: width);
       textHeight = painter.height;
-      final fits =
-          !painter.didExceedMaxLines && painter.minIntrinsicWidth <= width;
+      final fits = !painter.didExceedMaxLines && longestWord <= width;
       painter.dispose();
       if (fits) break;
     }
-    final captionHeight =
-        scaler.scale(text.accent.fontSize!) * text.accent.height!;
+    var shownNote = '';
+    if (note.isNotEmpty) {
+      final painter = painterFor(note, noteStyle, noteLines)
+        ..layout(maxWidth: width);
+      shownNote = _shownBy(painter, note);
+      textHeight += _aboveNote + painter.height;
+      painter.dispose();
+    }
+    // Next to the buttons, a long caption takes two lines.
+    final captionHeight = math.max(
+      TaskButtons.buttonSize.height,
+      scaler.scale(text.accent.fontSize!) * text.accent.height! * 2,
+    );
     return _Face(
-      shown,
+      title,
       style,
       maxLines,
+      shownNote,
       scaler,
+      captionHeight,
       _above +
           captionHeight +
           _aboveTitle +
           textHeight +
-          _belowTitle +
+          _belowText +
           keySize.height +
           _below,
     );
   }
 
-  // A title that is cut off within a line ends in dots by itself. This adds
-  // them when it is cut off between two lines.
-  static String _shownBy(TextPainter painter, String title) {
-    if (!painter.didExceedMaxLines) return title;
+  // Text that is cut off within a line ends in dots by itself. This adds them
+  // when it is cut off between two lines.
+  static String _shownBy(TextPainter painter, String text) {
+    if (!painter.didExceedMaxLines) return text;
     final lastLine = Offset(0, painter.height - 1);
     final end = painter
         .getLineBoundary(painter.getPositionForOffset(lastLine))
         .end;
-    return title.startsWith('\n', end)
-        ? '${title.substring(0, end)}$_dots'
-        : title;
+    return text.startsWith('\n', end)
+        ? '${text.substring(0, end)}$_dots'
+        : text;
   }
 
+  static const noteLines = 4;
   static const _dots = '\u2026';
-  static const _above = 22.0;
-  static const _aboveTitle = 12.0;
-  static const _belowTitle = 28.0;
+  static const _above = 12.0;
+  static const _aboveTitle = 4.0;
+  static const _aboveNote = 8.0;
+  static const _belowText = 28.0;
   static const _below = 22.0;
   static const keySize = Size(86, 60);
 
-  // The part of the title that there is room for.
   final String title;
   final TextStyle style;
   final int maxLines;
+
+  // The part of the note that there is room for.
+  final String note;
   final TextScaler scaler;
+  final double captionHeight;
   final double height;
 }
 
@@ -548,7 +594,13 @@ class _TaskFace extends StatelessWidget {
           showMarker: true,
           gapColor: context.colors.frontCard,
         ),
-        note: 'Drag across to finish',
+        // While a finished card flies away, it keeps its pin.
+        buttons: TaskButtons(
+          task: task.copyWith(isDone: false),
+          canDelete: false,
+          color: context.colors.textMuted,
+        ),
+        hint: 'Drag across to finish',
         action: KeyButton(
           onTap: toggle,
           style: AppSurfaces.violetKey,
@@ -568,12 +620,12 @@ class _TaskFace extends StatelessWidget {
 // The front of the pile when there is nothing left to do.
 class _EmptyFace extends StatelessWidget {
   const _EmptyFace({
-    required this.note,
+    required this.hint,
     required this.face,
     required this.onAdd,
   });
 
-  final String note;
+  final String hint;
   final _Face face;
   final VoidCallback onAdd;
 
@@ -586,7 +638,7 @@ class _EmptyFace extends StatelessWidget {
       maxLines: face.maxLines,
       textScaler: face.scaler,
     ),
-    note: note,
+    hint: hint,
     action: KeyButton(
       onTap: onAdd,
       style: AppSurfaces.violetKey,
@@ -606,16 +658,18 @@ class _FaceLayout extends StatelessWidget {
     required this.face,
     this.caption = '',
     this.isOverdue = false,
+    this.buttons,
     required this.title,
-    required this.note,
+    required this.hint,
     required this.action,
   });
 
   final _Face face;
   final String caption;
   final bool isOverdue;
+  final Widget? buttons;
   final Widget title;
-  final String note;
+  final String hint;
   final Widget action;
 
   @override
@@ -625,41 +679,73 @@ class _FaceLayout extends StatelessWidget {
       minHeight: face.height,
       maxHeight: face.height,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AppGrid.cardPadding + 2,
-          _Face._above,
-          AppGrid.cardPadding,
-          _Face._below,
+        padding: const EdgeInsets.only(
+          left: AppGrid.cardPadding + 2,
+          top: _Face._above,
+          bottom: _Face._below,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              caption,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textScaler: face.scaler,
-              style: context.text.accent.copyWith(
-                color: isOverdue ? context.colors.dangerText : null,
+            Container(
+              height: face.captionHeight,
+              padding: EdgeInsets.only(
+                right: AppGrid.cardPadding - TaskButtons.inset,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      caption,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textScaler: face.scaler,
+                      style: context.text.accent.copyWith(
+                        color: isOverdue ? context.colors.dangerText : null,
+                      ),
+                    ),
+                  ),
+                  ?buttons,
+                ],
               ),
             ),
             const SizedBox(height: _Face._aboveTitle),
-            title,
-            const Spacer(),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    note,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textScaler: face.scaler,
-                    style: context.text.caption,
-                  ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(right: AppGrid.cardPadding),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    title,
+                    if (face.note.isNotEmpty) ...[
+                      const SizedBox(height: _Face._aboveNote),
+                      Text(
+                        face.note,
+                        maxLines: _Face.noteLines,
+                        overflow: TextOverflow.ellipsis,
+                        textScaler: face.scaler,
+                        style: context.text.caption,
+                      ),
+                    ],
+                    const Spacer(),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            hint,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textScaler: face.scaler,
+                            style: context.text.caption,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        SizedBox.fromSize(size: _Face.keySize, child: action),
+                      ],
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                SizedBox.fromSize(size: _Face.keySize, child: action),
-              ],
+              ),
             ),
           ],
         ),
@@ -702,11 +788,27 @@ class _TaskEdge extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        StrikeText(
-                          task.oneLineTitle,
-                          strike: strike,
-                          style: context.text.title,
-                          maxLines: 1,
+                        Row(
+                          children: [
+                            Flexible(
+                              child: StrikeText(
+                                task.title,
+                                strike: strike,
+                                style: context.text.title,
+                                maxLines: 1,
+                              ),
+                            ),
+                            if (task.isPinned)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: Icon(
+                                  Icons.push_pin_rounded,
+                                  size: 16,
+                                  color: context.colors.mark,
+                                  semanticLabel: 'Pinned',
+                                ),
+                              ),
+                          ],
                         ),
                         const SizedBox(height: 2),
                         Text(
@@ -727,7 +829,7 @@ class _TaskEdge extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             TaskCheck(
-              title: task.oneLineTitle,
+              title: task.title,
               isDone: task.isDone,
               strike: strike,
               onTap: toggle,

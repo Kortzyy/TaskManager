@@ -5,6 +5,7 @@ import '../models/task.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/date_labels.dart';
+import '../widgets/app_logo.dart';
 import '../widgets/bell_key.dart';
 import '../widgets/page_column.dart';
 import '../widgets/spring.dart';
@@ -15,7 +16,8 @@ import '../widgets/task_pile.dart';
 class TodayScreen extends StatelessWidget {
   const TodayScreen({super.key, required this.onAdd, required this.onSeeAll});
 
-  // The title flies here from the welcome page.
+  // The logo and the title fly here from the welcome page.
+  static const logoHero = 'logo';
   static const titleHero = 'today';
 
   final VoidCallback onAdd;
@@ -36,10 +38,12 @@ class TodayScreen extends StatelessWidget {
           child: PageTitle(
             'Today',
             heroTag: titleHero,
+            leading: const Hero(tag: logoHero, child: AppLogo(size: 40)),
             trailing: Row(
               children: [
                 Text(
-                  '${shortWeekday(now)}, ${shortDate(now, now)}',
+                  '${shortWeekday(now)}\n${shortDate(now, now)}',
+                  textAlign: TextAlign.end,
                   // Even with large text, the title stays larger than the date.
                   textScaler: MediaQuery.textScalerOf(
                     context,

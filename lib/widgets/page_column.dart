@@ -21,6 +21,10 @@ class PageColumn extends StatelessWidget {
   static double sideOf(BuildContext context) =>
       sideFor(MediaQuery.sizeOf(context).width);
 
+  // How much room there is between its margins.
+  static double widthOf(BuildContext context) =>
+      MediaQuery.sizeOf(context).width - 2 * sideOf(context);
+
   static double sideFor(double screenWidth) =>
       math.max(0, (screenWidth - AppGrid.columnWidth) / 2) + AppGrid.margin;
 
@@ -41,9 +45,15 @@ class PageColumn extends StatelessWidget {
 }
 
 // The title of a tab, at the same height on every one of them, with room for
-// something on its right.
+// something on either side of it.
 class PageTitle extends StatelessWidget {
-  const PageTitle(this.text, {super.key, this.heroTag, this.trailing});
+  const PageTitle(
+    this.text, {
+    super.key,
+    this.heroTag,
+    this.leading,
+    this.trailing,
+  });
 
   static const size = 46.0;
   static const height = 56.0;
@@ -53,6 +63,7 @@ class PageTitle extends StatelessWidget {
 
   final String text;
   final Object? heroTag;
+  final Widget? leading;
   final Widget? trailing;
 
   @override
@@ -66,17 +77,22 @@ class PageTitle extends StatelessWidget {
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Semantics(
-                header: true,
-                child: heroTag == null
-                    ? title
-                    : Hero(
-                        tag: heroTag!,
-                        child: Material(
-                          type: MaterialType.transparency,
-                          child: title,
-                        ),
-                      ),
+              child: Row(
+                children: [
+                  if (leading != null) ...[leading!, const SizedBox(width: 12)],
+                  Semantics(
+                    header: true,
+                    child: heroTag == null
+                        ? title
+                        : Hero(
+                            tag: heroTag!,
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: title,
+                            ),
+                          ),
+                  ),
+                ],
               ),
             ),
           ),

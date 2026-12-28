@@ -43,22 +43,64 @@ class TaskProvider extends ChangeNotifier {
         ..sort(Task.byReminder);
 
   List<Task> _sorted(bool Function(Task task) test) =>
-      _tasks.where(test).toList()..sort(Task.byDeadline);
+      _tasks.where(test).toList()..sort(Task.inOrder);
 
   // Adds a new task to the list and triggers a UI rebuild on all widgets that are listening via context.watch() or Consumer.
-  void addTask(String title, {DateTime? date, TimeOfDay? time}) {
-    final task = Task(id: _nextId++, title: title, date: date, time: time);
-    // There is nothing new about a task that you add on the day before.
-    _tasks.add(task.copyWith(isReminderSeen: task.isReminded(DateTime.now())));
+  void addTask(
+    String title, {
+    String note = '',
+    DateTime? date,
+    TimeOfDay? time,
+  }) {
+    final task = Task(
+      id: _nextId++,
+      title: title,
+      note: note,
+      date: date,
+      time: time,
+    );
+    _tasks.add(_justSaved(task));
     _changed();
   }
 
-  void setDone(int id, {required bool isDone}) {
+  // Changes what a task says, and when it is due.
+  void editTask(
+    int id,
+    String title, {
+    String note = '',
+    DateTime? date,
+    TimeOfDay? time,
+  }) => _replace(
+    id,
+    (task) => _justSaved(
+      Task(
+        id: id,
+        title: title,
+        note: note,
+        date: date,
+        time: time,
+        isPinned: task.isPinned,
+        isDone: task.isDone,
+      ),
+    ),
+  );
+
+  void setPinned(int id, {required bool isPinned}) =>
+      _replace(id, (task) => task.copyWith(isPinned: isPinned));
+
+  void setDone(int id, {required bool isDone}) =>
+      _replace(id, (task) => task.copyWith(isDone: isDone));
+
+  void _replace(int id, Task Function(Task task) change) {
     final index = _tasks.indexWhere((task) => task.id == id);
     if (index == -1) return;
-    _tasks[index] = _tasks[index].copyWith(isDone: isDone);
+    _tasks[index] = change(_tasks[index]);
     _changed();
   }
+
+  // There is nothing new about a task that you save on the day before.
+  static Task _justSaved(Task task) =>
+      task.copyWith(isReminderSeen: task.isReminded(DateTime.now()));
 
   // Removes a task and returns the position it had, so the UI can offer an undo.
   int deleteTask(int id) {
@@ -105,7 +147,7 @@ class TaskProvider extends ChangeNotifier {
         if (!task.isDone && !task.isReminderSeen && task.date != null)
           {
             'id': task.id,
-            'title': task.oneLineTitle,
+            'title': task.title,
             'remindAt': task.remindAt!.toIso8601String(),
             'deadline': task.deadline!.toIso8601String(),
             'hasTime': task.time != null,

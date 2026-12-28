@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 // The sections of the task list, in the order they are shown.
 enum TaskGroup {
+  pinned('Pinned'),
   overdue('Overdue'),
   today('Today'),
   comingUp('Coming up'),
@@ -13,26 +14,30 @@ enum TaskGroup {
   final String label;
 }
 
-// A single to-do item. The date and time are optional, and a time only means
-// something together with a date.
+// A single to-do item. The title is one line, and the note has room for the
+// rest. The date and time are optional, and a time only means something together
+// with a date.
 class Task {
   const Task({
     required this.id,
     required this.title,
+    this.note = '',
     this.date,
     this.time,
+    this.isPinned = false,
     this.isDone = false,
     this.isReminderSeen = false,
   });
 
   final int id;
   final String title;
+  final String note;
   final DateTime? date;
   final TimeOfDay? time;
-  final bool isDone;
 
-  // The title for places that have room for one line only.
-  String get oneLineTitle => title.replaceAll(RegExp(r'\s*\n\s*'), ' ');
+  // A finished task keeps its pin for when you bring it back.
+  final bool isPinned;
+  final bool isDone;
 
   // Whether you have opened the notifications since the reminder came.
   final bool isReminderSeen;
@@ -67,20 +72,29 @@ class Task {
     return remindAt != null && !remindAt.isAfter(now);
   }
 
+  bool isOverdue(DateTime now) => !isDone && (deadline?.isBefore(now) ?? false);
+
   TaskGroup groupAt(DateTime now) {
-    final deadline = this.deadline;
     if (isDone) return TaskGroup.done;
-    if (deadline == null) return TaskGroup.noDate;
-    if (deadline.isBefore(now)) return TaskGroup.overdue;
+    if (isPinned) return TaskGroup.pinned;
+    if (date == null) return TaskGroup.noDate;
+    if (isOverdue(now)) return TaskGroup.overdue;
     if (DateUtils.isSameDay(date, now)) return TaskGroup.today;
     return TaskGroup.comingUp;
   }
 
-  bool isOverdue(DateTime now) => groupAt(now) == TaskGroup.overdue;
+  // Whether the title and the note have every word that you search for.
+  bool matches(String search) {
+    final text = '$title\n$note'.toLowerCase();
+    return search.toLowerCase().split(RegExp(r'\s+')).every(text.contains);
+  }
 
-  // Nearest deadline first, and tasks without a date last. Equal deadlines keep
-  // the order in which the tasks were added.
-  static int byDeadline(Task a, Task b) {
+  // The order of a list: pinned tasks first, then the nearest deadline, and
+  // tasks without a date last. Equal deadlines keep the order in which the tasks
+  // were added.
+  static int inOrder(Task a, Task b) {
+    bool isOnTop(Task task) => task.isPinned && !task.isDone;
+    if (isOnTop(a) != isOnTop(b)) return isOnTop(a) ? -1 : 1;
     final first = a.deadline;
     final second = b.deadline;
     if (first == null && second != null) return 1;
@@ -93,11 +107,13 @@ class Task {
   // The newest reminder first.
   static int byReminder(Task a, Task b) => b.remindAt!.compareTo(a.remindAt!);
 
-  Task copyWith({bool? isDone, bool? isReminderSeen}) => Task(
+  Task copyWith({bool? isPinned, bool? isDone, bool? isReminderSeen}) => Task(
         id: id,
         title: title,
+        note: note,
         date: date,
         time: time,
+        isPinned: isPinned ?? this.isPinned,
         isDone: isDone ?? this.isDone,
         isReminderSeen: isReminderSeen ?? this.isReminderSeen,
       );
@@ -107,8 +123,10 @@ class Task {
   Map<String, Object?> toJson() => {
         'id': id,
         'title': title,
+        if (note.isNotEmpty) 'note': note,
         if (date case final date?) 'date': [date.year, date.month, date.day],
         if (time case final time?) 'time': [time.hour, time.minute],
+        if (isPinned) 'pinned': true,
         if (isDone) 'done': true,
         if (isReminderSeen) 'seen': true,
       };
@@ -119,9 +137,15 @@ class Task {
       'id': final int id,
       'title': final String title,
     } && final Map<String, Object?> task) {
+      // Before there were notes, a title could have more than one line.
+      final lines = title.split('\n');
       return Task(
         id: id,
-        title: title,
+        title: lines.first,
+        note: switch (task['note']) {
+          final String note => note,
+          _ => lines.skip(1).join('\n').trim(),
+        },
         date: switch (task['date']) {
           [final int year, final int month, final int day] =>
             DateTime(year, month, day),
@@ -132,6 +156,7 @@ class Task {
             TimeOfDay(hour: hour, minute: minute),
           _ => null,
         },
+        isPinned: task['pinned'] == true,
         isDone: task['done'] == true,
         isReminderSeen: task['seen'] == true,
       );

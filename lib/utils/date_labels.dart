@@ -44,8 +44,13 @@ String dueLabel(BuildContext context, Task task, DateTime now) {
   final date = task.date;
   if (date == null) return 'No date';
   final time = task.time;
-  final day = relativeDay(date, now);
-  final label = time == null ? day : '$day at ${time.format(context)}';
+  // When this takes two lines, the day is on the first one, and the time on
+  // the second one.
+  String keepTogether(String words) => words.replaceAll(' ', '\u00A0');
+  final label = [
+    keepTogether(relativeDay(date, now)),
+    if (time != null) keepTogether('at ${time.format(context)}'),
+  ].join(' ');
   if (!task.isOverdue(now)) return label;
   return 'Was due ${label.replaceFirst('Today', 'today').replaceFirst('Yesterday', 'yesterday')}';
 }

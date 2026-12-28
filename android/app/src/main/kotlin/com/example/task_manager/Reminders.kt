@@ -47,11 +47,12 @@ object Reminders {
     fun replaceAll(context: Context, json: String) {
         val reminders = read(json)
 
-        // What is gone from the list, you have finished or seen in the app.
-        val ids = reminders.map { it.id }
+        // What is gone from the list, you have finished or seen in the app. What
+        // is due later now, you have moved to another day.
+        val due = reminders.filter { it.remindAt <= now() }.map { it.id }
         val manager = notifications(context)
         for (shown in manager.activeNotifications) {
-            if (shown.id !in ids) manager.cancel(shown.id)
+            if (shown.id !in due) manager.cancel(shown.id)
         }
 
         // The time of a reminder can be over because the phone has shown it, but

@@ -167,7 +167,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   Widget _name() {
     return Row(
       children: [
-        const AppLogo(size: 44),
+        const Hero(tag: TodayScreen.logoHero, child: AppLogo(size: 44)),
         const SizedBox(width: 12),
         Expanded(
           child: Text(

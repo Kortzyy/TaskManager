@@ -6,7 +6,6 @@ import 'package:provider/provider.dart';
 import '../providers/task_provider.dart';
 import '../utils/date_labels.dart';
 import '../theme/app_theme.dart';
-import '../utils/haptics.dart';
 import '../utils/phone.dart';
 import '../widgets/add_key.dart';
 import '../widgets/backdrop.dart';
@@ -46,6 +45,10 @@ class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
   DateTime _selectedDay = DateUtils.dateOnly(DateTime.now());
 
+  // What you search for on the All tab. It ends when you leave the tab or add a
+  // task, because otherwise it could look as if tasks were gone.
+  final _search = TextEditingController();
+
   @override
   void initState() {
     super.initState();
@@ -66,42 +69,30 @@ class _HomeShellState extends State<HomeShell> {
   void dispose() {
     _lifecycle.dispose();
     _clock.cancel();
+    _search.dispose();
     super.dispose();
   }
 
-  void _openTab(int tab) => setState(() => _tab = tab);
+  void _openTab(int tab) {
+    if (tab != _allTab) _search.clear();
+    setState(() => _tab = tab);
+  }
 
   // Opens the page for a new task out of the add key. From the Week tab, the
   // new task starts on the day that is open there.
-  Future<void> _addTask() async {
-    final route = ExpandRoute<bool>(
+  void _addTask() {
+    _search.clear();
+    final page = AddTaskScreen(
+      initialDate: _tab == _weekTab
+          ? _selectedDay
+          : DateUtils.dateOnly(DateTime.now()),
+    );
+    page.open(
+      context,
       from: ExpandRoute.placeOf(_addKey.currentContext!),
       radius: AddKey.radius,
       fill: AppColors.keyGradient,
-      page: AddTaskScreen(
-        initialDate: _tab == _weekTab
-            ? _selectedDay
-            : DateUtils.dateOnly(DateTime.now()),
-      ),
     );
-    Navigator.of(context).push(route);
-    // The phone confirms a saved task at the moment the page lands in the key.
-    if (await route.completed != true) return;
-    Haptics.success();
-    await _askToNotify();
-  }
-
-  // The first time that there is something to remind you of, the phone asks if
-  // the app may do that. After a refusal, the page behind the bell has a key
-  // to turn the notifications on.
-  Future<void> _askToNotify() async {
-    final now = DateTime.now();
-    final isUseful = _tasks.pending.any(
-      (task) => task.remindAt?.isAfter(now) ?? false,
-    );
-    if (!isUseful || await Phone.read('asked') != null) return;
-    await Phone.write('asked', 'yes');
-    await Phone.turnOnNotifications(orOpenSettings: false);
   }
 
   // After a tap on a reminder of the phone. The page comes out of the corner
@@ -128,7 +119,7 @@ class _HomeShellState extends State<HomeShell> {
       child: Scaffold(
         // The pages scroll on below the dock.
         extendBody: true,
-        // Nobody types here, so the keyboard of another page moves nothing.
+        // The keyboard lies on top of the dock, and moves nothing.
         resizeToAvoidBottomInset: false,
         body: Backdrop(child: Builder(builder: _pages)),
         bottomNavigationBar: Builder(builder: _dock),
@@ -154,7 +145,7 @@ class _HomeShellState extends State<HomeShell> {
             selectedDay: _selectedDay,
             onDaySelected: (day) => setState(() => _selectedDay = day),
           ),
-          const TaskListScreen(),
+          TaskListScreen(search: _search),
           const MoreScreen(),
         ],
       ),

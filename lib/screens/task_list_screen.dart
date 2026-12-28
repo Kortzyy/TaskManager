@@ -8,17 +8,21 @@ import '../utils/date_labels.dart';
 import '../widgets/animated_rows.dart';
 import '../widgets/bell_key.dart';
 import '../widgets/page_column.dart';
+import '../widgets/search_field.dart';
 import '../widgets/slide_in.dart';
 import '../widgets/sliding_keys.dart';
 import '../widgets/surface.dart';
 import '../widgets/task_row.dart';
 
 // The All tab: every task, in groups, with the finished ones on a page of
-// their own.
+// their own, and a field to search both.
 // context.watch() listens to TaskProvider so the list rebuilds
-// automatically whenever a task is added, finished, or deleted.
+// automatically whenever a task is added, changed, finished, or deleted.
 class TaskListScreen extends StatefulWidget {
-  const TaskListScreen({super.key});
+  const TaskListScreen({super.key, required this.search});
+
+  // What you search for.
+  final TextEditingController search;
 
   @override
   State<TaskListScreen> createState() => _TaskListScreenState();
@@ -27,17 +31,37 @@ class TaskListScreen extends StatefulWidget {
 class _TaskListScreenState extends State<TaskListScreen> {
   bool _showsDone = false;
 
+  // What the page says when there are no tasks on it.
+  String _emptyMessage(String search, {required bool isOnOtherSide}) {
+    if (search.isEmpty) {
+      return _showsDone
+          ? 'Finished tasks will show up here.'
+          : 'Nothing to do. Tap + to add a task.';
+    }
+    if (!isOnOtherSide) return 'Nothing found for "$search".';
+    return 'Nothing found here. Look under ${_showsDone ? 'To do' : 'Done'}.';
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.search,
+    builder: (context, _) => _page(context, widget.search.text.trim()),
+  );
+
+  Widget _page(BuildContext context, String search) {
     final provider = context.watch<TaskProvider>();
     final now = DateTime.now();
-    final pending = provider.pending.length;
-    final done = provider.tasks.length - pending;
-    final groups = [
+    final found = {
       for (final group in TaskGroup.values)
-        if ((group == TaskGroup.done) == _showsDone) group,
-    ];
-    final isEmpty = _showsDone ? done == 0 : pending == 0;
+        group: [
+          for (final task in provider.inGroup(group, now))
+            if (task.matches(search)) task,
+        ],
+    };
+    final done = found.remove(TaskGroup.done)!;
+    final pending = found.values.fold(0, (sum, tasks) => sum + tasks.length);
+    final groups = _showsDone ? {TaskGroup.done: done} : found;
+    final isEmpty = groups.values.every((tasks) => tasks.isEmpty);
 
     return ListView(
       padding:
@@ -46,10 +70,12 @@ class _TaskListScreenState extends State<TaskListScreen> {
       children: [
         const PageColumn(child: PageTitle('All tasks', trailing: BellKey())),
         const SizedBox(height: 8),
+        PageColumn(child: SearchField(controller: widget.search)),
+        const SizedBox(height: 12),
         PageColumn(
           child: _Switch(
             labels: const ['To do', 'Done'],
-            counts: [pending, done],
+            counts: [pending, done.length],
             index: _showsDone ? 1 : 0,
             onSelected: (i) => setState(() => _showsDone = i == 1),
           ),
@@ -64,9 +90,10 @@ class _TaskListScreenState extends State<TaskListScreen> {
                   child: Padding(
                     padding: const EdgeInsets.only(top: 32),
                     child: Text(
-                      _showsDone
-                          ? 'Finished tasks will show up here.'
-                          : 'Nothing to do. Tap + to add a task.',
+                      _emptyMessage(
+                        search,
+                        isOnOtherSide: pending + done.length > 0,
+                      ),
                       style: context.text.title.copyWith(
                         color: context.colors.textMuted,
                       ),
@@ -77,9 +104,9 @@ class _TaskListScreenState extends State<TaskListScreen> {
               AnimatedRows(
                 key: ValueKey(_showsDone),
                 rows: [
-                  for (final group in groups)
-                    if (provider.inGroup(group, now) case final tasks
-                        when tasks.isNotEmpty)
+                  for (final MapEntry(key: group, value: tasks)
+                      in groups.entries)
+                    if (tasks.isNotEmpty)
                       _Group(
                         key: ValueKey(group),
                         group: group,
@@ -218,8 +245,7 @@ class _Group extends StatelessWidget {
                             TaskGroup.noDate => null,
                             _ => dueLabel(context, task, now),
                           },
-                          isOverdue: group == TaskGroup.overdue,
-                          showDelete: true,
+                          isOverdue: task.isOverdue(now),
                           offerUndo: true,
                         ),
                     ],

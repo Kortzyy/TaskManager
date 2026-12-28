@@ -16,10 +16,10 @@ import 'package:task_manager/providers/task_provider.dart';
 import 'package:task_manager/utils/app_version.dart';
 import 'package:task_manager/utils/date_labels.dart';
 import 'package:task_manager/utils/phone.dart';
+import 'package:task_manager/widgets/animated_rows.dart';
 import 'package:task_manager/widgets/app_logo.dart';
 import 'package:task_manager/widgets/dock.dart';
 import 'package:task_manager/widgets/key_button.dart';
-import 'package:task_manager/widgets/strike_text.dart';
 import 'package:task_manager/widgets/surface.dart';
 import 'package:task_manager/widgets/time_dial.dart';
 
@@ -182,10 +182,23 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> addTask(WidgetTester tester, String title) async {
+  // A text field, by the words that it shows while it is empty.
+  Finder field(String hint) => find.byWidgetPredicate(
+    (widget) => widget is TextField && widget.decoration?.hintText == hint,
+  );
+
+  String textIn(WidgetTester tester, String hint) =>
+      tester.widget<TextField>(field(hint)).controller!.text;
+
+  Future<void> addTask(
+    WidgetTester tester,
+    String title, {
+    String note = '',
+  }) async {
     await tester.tap(find.byTooltip('Add task'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), title);
+    await tester.enterText(field('Note'), note);
+    await tester.enterText(field('Title'), title);
     await tester.tap(find.text('Save task'));
     await tester.pumpAndSettle();
   }
@@ -252,19 +265,28 @@ void main() {
     expect(find.text('Someday'), findsNothing);
     expect(find.text('Nothing yet'), findsOneWidget);
     expect(felt.last, 'successNotification');
+
+    // The logo has moved to the upper left, next to the title of the page.
+    final logo = tester.getRect(find.byType(AppLogo));
+    final title = tester.getRect(find.text('Today').first);
+    expect(logo.left, 24);
+    expect(logo.right, lessThan(title.left));
+    expect(logo.center.dy, moreOrLessEquals(title.center.dy, epsilon: 4));
   });
 
   testWidgets('adds a task and shows it on every tab', (tester) async {
     final provider = await openApp(tester);
     expect(find.text('Nothing yet'), findsOneWidget);
 
-    await addTask(tester, 'Buy groceries');
+    await addTask(tester, 'Groceries', note: 'Milk\nEggs');
 
-    expect(provider.tasks.single.title, 'Buy groceries');
+    final task = provider.tasks.single;
+    expect((task.title, task.note), ('Groceries', 'Milk\nEggs'));
     expect(find.text('0 of 1 done'), findsOneWidget);
     for (final tab in ['Today', 'All', 'Week']) {
       await openTab(tester, tab);
-      expect(find.text('Buy groceries'), findsOneWidget, reason: tab);
+      expect(find.text('Groceries'), findsOneWidget, reason: tab);
+      expect(find.text('Milk\nEggs'), findsOneWidget, reason: tab);
     }
   });
 
@@ -294,37 +316,77 @@ void main() {
     final felt = recordHaptics(tester);
     await addTask(tester, '   ');
 
-    expect(find.text('Write down what it is first'), findsOneWidget);
+    expect(find.text('Give the task a title first'), findsOneWidget);
     expect(tester.testTextInput.isVisible, isTrue);
     expect(provider.tasks, isEmpty);
     expect(felt.last, 'errorNotification');
   });
 
-  testWidgets('Enter starts a new line instead of saving the task', (
+  testWidgets('Enter goes on in the note instead of saving the task', (
     tester,
   ) async {
     final provider = await openApp(tester);
     await tester.tap(find.byTooltip('Add task'));
     await tester.pumpAndSettle();
-    // This is what gives the keyboard an Enter key instead of a check mark.
-    final keyboard = tester.testTextInput.setClientArgs!;
-    expect(keyboard['inputAction'], 'TextInputAction.newline');
-    expect(
-      keyboard['inputType'],
-      containsPair('name', 'TextInputType.multiline'),
-    );
 
-    // Keyboards leave spaces behind words, and the last line can be empty.
-    const typed = 'Groceries \nMilk  \n\nEggs\n';
-    await tester.enterText(find.byType(TextField), typed);
+    // This is what gives the keyboard an Enter key instead of a check mark.
+    void expectEnterKey() {
+      final keyboard = tester.testTextInput.setClientArgs!;
+      expect(keyboard['inputAction'], 'TextInputAction.newline');
+      expect(
+        keyboard['inputType'],
+        containsPair('name', 'TextInputType.multiline'),
+      );
+    }
+
+    // Types in the field that has the cursor.
+    Future<void> type(String text, {int? cursor}) async {
+      tester.testTextInput.updateEditingValue(
+        TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: cursor ?? text.length),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    expectEnterKey();
+    await type('Groceries ');
+    await type('Groceries \n');
+    expect(textIn(tester, 'Title'), 'Groceries ');
+
+    // Now the cursor is in the note, where Enter starts a new line. Keyboards
+    // leave spaces behind words, and the last line can be empty.
+    expectEnterKey();
+    await type('Milk  \n\nEggs\n');
     await tester.testTextInput.receiveAction(TextInputAction.newline);
     await tester.pumpAndSettle();
-    expect(provider.tasks, isEmpty);
+    expect(textIn(tester, 'Note'), 'Milk  \n\nEggs\n');
     expect(tester.testTextInput.isVisible, isTrue);
+
+    // In the middle of the title, it doesn't split the title.
+    await tester.showKeyboard(field('Title'));
+    await type('Groceries ', cursor: 4);
+    await type('Groc\neries ', cursor: 5);
+    expect(textIn(tester, 'Title'), 'Groceries ');
+    expect(provider.tasks, isEmpty);
 
     await tester.tap(find.text('Save task'));
     await tester.pumpAndSettle();
-    expect(provider.tasks.single.title, 'Groceries\nMilk\n\nEggs');
+    final task = provider.tasks.single;
+    expect((task.title, task.note), ('Groceries', 'Milk\n\nEggs'));
+  });
+
+  testWidgets('of pasted lines, the first one is the title', (tester) async {
+    final provider = await openApp(tester);
+    await tester.tap(find.byTooltip('Add task'));
+    await tester.pumpAndSettle();
+    await tester.enterText(field('Note'), 'By Friday');
+    await tester.enterText(field('Title'), 'Groceries\n\nMilk\nEggs\n');
+    await tester.tap(find.text('Save task'));
+    await tester.pumpAndSettle();
+    final task = provider.tasks.single;
+    expect((task.title, task.note), ('Groceries', 'Milk\nEggs\nBy Friday'));
   });
 
   // On its side, a phone has no room for both the words and the save key.
@@ -338,8 +400,9 @@ void main() {
       await tester.tap(find.byTooltip('Add task'));
       await tester.pumpAndSettle();
       tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
-      final lines = [for (var i = 1; i <= 12; i++) 'Line $i'];
-      await tester.enterText(find.byType(TextField), lines.join('\n'));
+      final lines = [for (var i = 1; i <= 24; i++) 'Line $i'];
+      await tester.enterText(field('Title'), 'A long list');
+      await tester.enterText(field('Note'), lines.join('\n'));
       await tester.pumpAndSettle();
 
       final save = find.widgetWithText(KeyButton, 'Save task');
@@ -349,40 +412,39 @@ void main() {
       }
 
       // The line that you are typing is in view, and so is the one above it.
-      final field = tester
-          .state<EditableTextState>(find.byType(EditableText))
+      final note = tester
+          .state<EditableTextState>(
+            find.descendant(
+              of: field('Note'),
+              matching: find.byType(EditableText),
+            ),
+          )
           .renderEditable;
-      final cursor = field.getLocalRectForCaret(field.selection!.extent);
-      final top = field.localToGlobal(cursor.topLeft).dy;
+      final cursor = note.getLocalRectForCaret(note.selection!.extent);
+      final top = note.localToGlobal(cursor.topLeft).dy;
       expect(top, greaterThan(cursor.height));
       // The page fades out just above the key.
       final end = keyStays ? tester.getRect(save).top - 24 : keyboardTop;
       expect(top + cursor.height, lessThan(end));
-      expect(field.size.height, greaterThan(12 * 44));
+      expect(note.size.height, greaterThan(24 * 20));
 
       await tester.ensureVisible(save);
       await tester.pumpAndSettle();
       await tester.tap(save);
       await tester.pumpAndSettle();
-      expect(provider.tasks.single.title, lines.join('\n'));
+      expect(provider.tasks.single.note, lines.join('\n'));
     });
   }
 
-  testWidgets('a task with many lines is complete in the lists', (
-    tester,
-  ) async {
-    final phone = FakePhone(tester);
+  testWidgets('a long note is complete in the lists', (tester) async {
     final provider = await openApp(tester);
     final today = DateUtils.dateOnly(DateTime.now());
     final lines = [for (var i = 1; i <= 9; i++) 'Line $i'];
-    provider
-      ..addTask(lines.join('\n'), date: today)
-      ..addTask('Milk\n\nEggs', date: addDays(today, 5));
+    provider.addTask('A long list', note: lines.join('\n'), date: today);
     await tester.pumpAndSettle();
-    // The card in front has room for six lines, and the one behind it for one.
-    expect(inFront('${lines.take(6).join('\n')}…'), findsOneWidget);
-    expect(find.text('Milk Eggs'), findsOneWidget);
-    expect(phone.reminders, ['Milk Eggs']);
+    // The card in front has room for the start of it.
+    expect(inFront('A long list'), findsOneWidget);
+    expect(inFront('${lines.take(4).join('\n')}…'), findsOneWidget);
 
     void expectAllLines() {
       final text = find.descendant(
@@ -402,17 +464,61 @@ void main() {
     await tester.pumpAndSettle();
     await openTab(tester, 'All');
     expectAllLines();
+  });
 
-    // Only the lines with words on them are crossed out.
-    await tester.tap(find.bySemanticsLabel('Mark "Milk Eggs" as done'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Done  '));
-    await tester.pumpAndSettle();
-    expect(find.byType(StrikeText), paintsExactlyCountTimes(#drawRRect, 2));
+  testWidgets('words are not split, and dates keep clear of the buttons', (
+    tester,
+  ) async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    // The words of a text, without the ones that go on in the next line.
+    int splitWords(String text) {
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text(text), matching: find.byType(RichText)),
+      );
+      return RegExp(r'\S+').allMatches(text).where((word) {
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: word.start, extentOffset: word.end),
+        );
+        return {for (final box in boxes) box.top.round()}.length > 1;
+      }).length;
+    }
 
-    await tester.tap(find.byTooltip('Delete "Milk Eggs"'));
-    await tester.pumpAndSettle();
-    expect(find.text('Deleted "Milk Eggs"'), findsOneWidget);
+    for (final (width, scale, isBeside) in [
+      (360.0, 0.9, true),
+      (360.0, 1.3, true),
+      (320.0, 1.0, true),
+      (320.0, 1.6, false),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      await openApp(
+        tester,
+        size: Size(width, 800),
+        textScale: scale,
+        tasks: [
+          Task(
+            id: 0,
+            title: 'Groceries',
+            date: addDays(today, 1),
+            time: const TimeOfDay(hour: 22, minute: 30),
+            isReminderSeen: true,
+          ),
+          Task(id: 1, title: 'Later', date: addDays(today, 9)),
+        ],
+      );
+      final reason = '$width wide, with text of size $scale';
+      expect(splitWords('Groceries'), 0, reason: reason);
+
+      await openTab(tester, 'All');
+      final later = relativeDay(addDays(today, 9), today);
+      expect(splitWords(later.replaceAll(' ', '\u00A0')), 0, reason: reason);
+      const caption = 'Tomorrow at\u00A010:30\u00A0PM';
+      expect(splitWords(caption), 0, reason: reason);
+      // Without room for it next to the buttons, it goes above them.
+      final words = tester.getRect(find.text(caption));
+      final buttons = tester.getRect(find.byTooltip('Pin "Groceries"'));
+      expect(words.overlaps(buttons), isFalse, reason: reason);
+      expect(words.bottom > buttons.top, isBeside, reason: reason);
+    }
   });
 
   testWidgets('finishing the next task brings up the one after it, with undo', (
@@ -676,7 +782,7 @@ void main() {
     final provider = await openApp(tester);
     await tester.tap(find.byTooltip('Add task'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Dentist');
+    await tester.enterText(field('Title'), 'Dentist');
     // On another day than today the dial always starts at 9:00.
     await tester.tap(find.bySemanticsLabel('Tomorrow'));
     await tester.pumpAndSettle();
@@ -731,9 +837,22 @@ void main() {
           date: today,
           time: const TimeOfDay(hour: 23, minute: 59),
         )
-        ..addTask('A list\n\nwith\na\nfew\nshort\nlines', date: today);
+        ..addTask(
+          'A list',
+          note: 'with\na\nfew\nshort\nlines, and a long one after them',
+          date: today,
+        )
+        ..setPinned(2, isPinned: true);
       await tester.pumpAndSettle();
       await openTab(tester, 'All');
+      final edit = find.byTooltip('Edit "A list"');
+      await tester.ensureVisible(edit);
+      await tester.pumpAndSettle();
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      expect(find.text('Save changes'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
       await openTab(tester, 'More');
       final update = find.text('Check for updates', skipOffstage: false);
       await tester.ensureVisible(update);
@@ -924,6 +1043,10 @@ void main() {
   );
   final dueLater = Task(id: 8, title: 'Due later', date: addDays(today, 5));
 
+  // Spaces that keep the time on one line.
+  final dueAtMidnight =
+      'Due tomorrow ${'at 12:00 AM'.replaceAll(' ', '\u00A0')}';
+
   testWidgets('the bell shows what is due within a day', (tester) async {
     final phone = FakePhone(tester);
     final provider = await openApp(tester, tasks: [dueLater, dueTomorrow]);
@@ -938,7 +1061,7 @@ void main() {
     }
     await tester.tap(find.byTooltip('Notifications'));
     await tester.pumpAndSettle();
-    expect(find.text('Due tomorrow at 12:00 AM'), findsOneWidget);
+    expect(find.text(dueAtMidnight), findsOneWidget);
     expect(find.text('Due today'), findsOneWidget);
     expect(find.text('Due later'), findsNothing);
     expect(find.bySemanticsLabel(RegExp('^New')), findsOneWidget);
@@ -948,10 +1071,10 @@ void main() {
 
     await tester.tap(find.bySemanticsLabel('Mark "Due tomorrow" as done'));
     await tester.pumpAndSettle();
-    expect(find.text('Due tomorrow at 12:00 AM'), findsNothing);
+    expect(find.text(dueAtMidnight), findsNothing);
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
-    expect(find.text('Due tomorrow at 12:00 AM'), findsOneWidget);
+    expect(find.text(dueAtMidnight), findsOneWidget);
 
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
@@ -966,20 +1089,20 @@ void main() {
     await startApp(tester, tasks: [dueTomorrow], byReminder: true);
     await tester.pumpAndSettle();
     expect(find.text('Someday', skipOffstage: false), findsNothing);
-    expect(find.text('Due tomorrow at 12:00 AM'), findsOneWidget);
+    expect(find.text(dueAtMidnight), findsOneWidget);
 
     // One more tap doesn't open them twice.
     await phone.tapReminder();
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.text('Today').last, findsOneWidget);
-    expect(find.text('Due tomorrow at 12:00 AM'), findsNothing);
+    expect(find.text(dueAtMidnight), findsNothing);
 
     // They also open on top of another page.
     await tester.tap(find.byTooltip('Add task'));
     await tester.pumpAndSettle();
     await phone.tapReminder();
-    expect(find.text('Due tomorrow at 12:00 AM'), findsOneWidget);
+    expect(find.text(dueAtMidnight), findsOneWidget);
   });
 
   testWidgets('asks for notifications when there is something to remind of', (
@@ -1011,6 +1134,238 @@ void main() {
     expect(find.text('Notifications are off'), findsNothing);
   });
 
+  testWidgets('a saved task can be edited', (tester) async {
+    final phone = FakePhone(tester)..canNotify = false;
+    final provider = await openApp(
+      tester,
+      tasks: [
+        Task(
+          id: 3,
+          title: 'Groceries',
+          note: 'Milk',
+          date: today,
+          time: const TimeOfDay(hour: 18, minute: 30),
+          isPinned: true,
+          isReminderSeen: true,
+        ),
+      ],
+    );
+    final felt = recordHaptics(tester);
+
+    Future<void> openPage() async {
+      await tester.tap(find.byTooltip('Edit "Groceries"'));
+      await tester.pumpAndSettle();
+      // It shows what was saved, and the keyboard waits until you tap the words.
+      expect(find.text('Edit task'), findsOneWidget);
+      expect(textIn(tester, 'Title'), 'Groceries');
+      expect(textIn(tester, 'Note'), 'Milk');
+      expect(find.text('6:30 PM'), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isFalse);
+    }
+
+    // Every place that shows the task has the button. Closing the page changes
+    // nothing.
+    for (final place in ['Today', 'Week', 'All', 'Notifications']) {
+      final isTab = place != 'Notifications';
+      await tester.tap(
+        isTab ? find.text(place).last : find.byTooltip('Notifications'),
+      );
+      await tester.pumpAndSettle();
+      await openPage();
+      await tester.enterText(field('Title'), 'Something else');
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Groceries'), findsOneWidget, reason: place);
+    }
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(phone.reminders, isEmpty);
+
+    await openTab(tester, 'Today');
+    await openPage();
+    await tester.enterText(field('Title'), 'Weekend groceries');
+    await tester.enterText(field('Note'), 'Milk\nRice ');
+    final day = addDays(today, 2);
+    await tester.tap(find.bySemanticsLabel(relativeDay(day, today)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Any time'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    final task = provider.tasks.single;
+    expect((task.id, task.title), (3, 'Weekend groceries'));
+    expect(task.note, 'Milk\nRice');
+    expect((task.date, task.time), (day, null));
+    expect(task.isPinned, isTrue);
+    expect(inFront('Weekend groceries'), findsOneWidget);
+    expect(felt.last, 'successNotification');
+    // There is a new day to remind you of.
+    expect(phone.reminders, ['Weekend groceries']);
+    expect(phone.questions, [false]);
+  });
+
+  testWidgets('a pinned task comes first on every tab', (tester) async {
+    final provider = await openApp(
+      tester,
+      tasks: [
+        for (final (id, title) in ['One', 'Two', 'Three'].indexed)
+          Task(id: id, title: title, date: today),
+      ],
+    );
+    void expectOrder(List<String> titles) {
+      final tops = [
+        for (final title in titles) tester.getTopLeft(find.text(title)).dy,
+      ];
+      expect(tops, [...tops]..sort(), reason: '$titles');
+    }
+
+    await openTab(tester, 'All');
+    expectOrder(['One', 'Two', 'Three']);
+    expect(find.text('Pinned'), findsNothing);
+    final felt = recordHaptics(tester);
+    await tester.tap(find.byTooltip('Pin "Three"'));
+    await tester.pumpAndSettle();
+    expect(felt, ['lightImpact']);
+    expectOrder(['Pinned', 'Three', 'One', 'Two']);
+    await openTab(tester, 'Week');
+    expectOrder(['Three', 'One', 'Two']);
+    await openTab(tester, 'Today');
+    expect(inFront('Three'), findsOneWidget);
+
+    // Behind another card, it still shows that it is pinned.
+    expect(find.bySemanticsLabel(RegExp('Pinned')), findsNothing);
+    await tester.tap(find.text('One'));
+    await tester.pumpAndSettle();
+    expect(inFront('One'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Pinned')), findsOneWidget);
+    await tester.tap(find.text('Three'));
+    await tester.pumpAndSettle();
+
+    // It has no pin while it is done, and gets it back with Undo.
+    await tester.tap(find.byTooltip('Mark as done'));
+    await tester.pumpAndSettle();
+    expect(inFront('One'), findsOneWidget);
+    await openTab(tester, 'Week');
+    expect(find.byTooltip('Edit "Three"'), findsOneWidget);
+    expect(find.byTooltip('Unpin "Three"'), findsNothing);
+    expectOrder(['One', 'Two', 'Three']);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expectOrder(['Three', 'One', 'Two']);
+
+    await openTab(tester, 'Today');
+    await tester.tap(find.byTooltip('Unpin "Three"'));
+    await tester.pumpAndSettle();
+    expect(inFront('One'), findsOneWidget);
+    expect(provider.tasks.any((task) => task.isPinned), isFalse);
+  });
+
+  testWidgets('the search looks in titles and notes', (tester) async {
+    await openApp(
+      tester,
+      tasks: [
+        const Task(id: 0, title: 'Groceries', note: 'Milk\nEggs'),
+        Task(id: 1, title: 'Call the dentist', date: today),
+        const Task(id: 2, title: 'Buy milk', isDone: true),
+      ],
+    );
+    await openTab(tester, 'All');
+    Future<void> search(String words) async {
+      await tester.enterText(field('Search tasks'), words);
+      await tester.pumpAndSettle();
+    }
+
+    await search(' MILK');
+    expect(find.text('Groceries'), findsOneWidget);
+    expect(find.text('Call the dentist'), findsNothing);
+    // Both sides say how much they have found.
+    expect(find.text('To do  1'), findsOneWidget);
+    expect(find.text('Done  1'), findsOneWidget);
+
+    // A task has to have every word, in any order.
+    await search('eggs groc');
+    expect(find.text('Groceries'), findsOneWidget);
+    await search('eggs dentist');
+    expect(find.text('Nothing found for "eggs dentist".'), findsOneWidget);
+
+    await search('buy');
+    expect(find.text('Nothing found here. Look under Done.'), findsOneWidget);
+    await tester.tap(find.text('Done  1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Buy milk'), findsOneWidget);
+    await search('dentist');
+    expect(find.text('Nothing found here. Look under To do.'), findsOneWidget);
+    await tester.tap(find.text('To do  1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Call the dentist'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Clear the search'));
+    await tester.pumpAndSettle();
+    expect(find.text('To do  2'), findsOneWidget);
+    expect(find.byTooltip('Clear the search'), findsNothing);
+
+    // The keyboard goes away when you touch the results. A new task, or another
+    // tab, ends the search.
+    await search('dentist');
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.tap(find.text('Call the dentist'));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(find.text('Groceries'), findsNothing);
+    await addTask(tester, 'Read a book');
+    expect(find.text('Read a book'), findsOneWidget);
+    expect(find.text('Groceries'), findsOneWidget);
+    await search('dentist');
+    await openTab(tester, 'Week');
+    await openTab(tester, 'All');
+    expect(textIn(tester, 'Search tasks'), isEmpty);
+    expect(find.text('To do  3'), findsOneWidget);
+  });
+
+  testWidgets('a row that moves closes here and opens there', (tester) async {
+    Future<void> show(String names) => tester.pumpWidget(
+      MaterialApp(
+        home: SingleChildScrollView(
+          child: AnimatedRows(
+            rows: [
+              for (final name in names.split(''))
+                SizedBox(
+                  key: ValueKey(name),
+                  height: 50,
+                  child: Text(name, semanticsLabel: name),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    var before = 'ABCD';
+    await show(before);
+    // Up, down, and both ways between neighbors.
+    for (final (after, moved) in [
+      ('DABC', 'D'),
+      ('ABCD', 'D'),
+      ('BACD', 'B'),
+      ('ABCD', 'A'),
+      ('ACDB', 'B'),
+    ]) {
+      await show(after);
+      await tester.pump(const Duration(milliseconds: 100));
+      for (final name in after.split('')) {
+        final count = name == moved ? 2 : 1;
+        final reason = '$name in $before to $after';
+        expect(find.text(name), findsNWidgets(count), reason: reason);
+      }
+      await tester.pumpAndSettle();
+      for (final (i, name) in after.split('').indexed) {
+        expect(tester.getTopLeft(find.text(name)).dy, i * 50, reason: after);
+      }
+      before = after;
+    }
+  });
+
   testWidgets('the tasks are still there when the app starts again', (
     tester,
   ) async {
@@ -1018,17 +1373,24 @@ void main() {
     final first = await TaskProvider.load();
     expect(first.tasks, isEmpty);
     first
-      ..addTask('Mag-aral 📚', date: addDays(today, 3), time: midnight)
+      ..addTask(
+        'Mag-aral 📚',
+        note: 'Math\nEnglish',
+        date: addDays(today, 3),
+        time: midnight,
+      )
       ..addTask('No date')
       ..addTask('Finished', date: today)
-      ..setDone(2, isDone: true);
+      ..setDone(2, isDone: true)
+      ..setPinned(0, isPinned: true);
     first.dispose();
     final saved = phone.texts['tasks'];
 
     final second = await TaskProvider.load();
     expect(phone.reminders, ['Mag-aral 📚']);
     final [task, noDate, finished] = second.tasks;
-    expect(task.title, 'Mag-aral 📚');
+    expect((task.title, task.note), ('Mag-aral 📚', 'Math\nEnglish'));
+    expect((task.isPinned, noDate.isPinned), (true, false));
     expect(task.deadline, addDays(today, 3));
     expect(task.isReminderSeen, isFalse);
     expect((noDate.date, noDate.isDone), (null, false));
@@ -1051,6 +1413,23 @@ void main() {
       expect(provider.tasks, hasLength(count), reason: text);
       provider.dispose();
     }
+  });
+
+  test('what older versions have saved gets a title and a note', () {
+    Task read(String title) => Task.fromJson({
+      'id': 4,
+      'title': title,
+      'date': [2026, 12, 31],
+      'done': true,
+    })!;
+
+    final list = read('Groceries\n\nMilk\nEggs');
+    expect((list.id, list.title), (4, 'Groceries'));
+    expect(list.note, 'Milk\nEggs');
+    expect((list.date, list.isDone), (DateTime(2026, 12, 31), true));
+    expect(list.isPinned, isFalse);
+    final task = read('Call the dentist');
+    expect((task.title, task.note), ('Call the dentist', ''));
   });
 
   test('a reminder comes one day before the task is due', () {
@@ -1121,6 +1500,12 @@ void main() {
       ).groupAt(now),
       TaskGroup.done,
     );
+    final late = Task(id: 0, title: '', date: DateTime(2026, 5, 9));
+    expect(late.copyWith(isPinned: true).groupAt(now), TaskGroup.pinned);
+    expect(
+      late.copyWith(isPinned: true, isDone: true).groupAt(now),
+      TaskGroup.done,
+    );
   });
 
   test('pending tasks are sorted by deadline, with undated tasks last', () {
@@ -1128,11 +1513,14 @@ void main() {
       ..addTask('Undated')
       ..addTask('Later', date: DateTime(2030, 1, 2))
       ..addTask('Sooner', date: DateTime(2030, 1, 1));
-    expect(provider.pending.map((t) => t.title), [
-      'Sooner',
-      'Later',
-      'Undated',
-    ]);
+    List<String> titles() => [for (final t in provider.pending) t.title];
+    expect(titles(), ['Sooner', 'Later', 'Undated']);
+
+    // Pinned tasks come before that, in the same order among themselves.
+    provider
+      ..setPinned(0, isPinned: true)
+      ..setPinned(1, isPinned: true);
+    expect(titles(), ['Later', 'Undated', 'Sooner']);
   });
 
   test('weeks are named and start on the right day', () {

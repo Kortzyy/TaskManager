@@ -2,14 +2,15 @@
 
 A simple, modern task manager built with Flutter and Provider.
 
-![The Welcome and Today screens in dark mode, and the Week and New task screens in light mode](docs/preview.png)
+![The Today and Week screens in dark mode, and the All and New task screens in light mode](docs/preview.png)
 
 ## Features
 
 - **Today:** a pile of cards with the next task in front. Drag across its title to cross it out, or tap the check. Tap another card to bring it to the front.
 - **Week:** how full each day is. Every block is a task: filled when it is done, outlined when it isn't, and red when it is overdue. Tap a day, or slide over the days, to see the tasks.
-- **All:** every task, grouped into overdue, today, coming up, and no date. Finished tasks have their own side. Swipe left or tap the bin to delete a task, and tap **Undo** if you change your mind.
-- **New task:** tap **+** on Today, Week, or All, then write what needs doing. Enter starts a new line, and **Save task** saves it. The day and time are optional. Pull the dial to set the time in steps of 15 minutes. When you add a task from the Week tab, it starts on the day that is open there.
+- **All:** every task, grouped into pinned, overdue, today, coming up, and no date. Finished tasks have their own side. The search bar looks in titles and notes. Swipe left or tap the bin to delete a task, and tap **Undo** if you change your mind.
+- **New task:** tap **+** on Today, Week, or All, then give the task a title, with a note below it if you like. Enter goes from the title to the note, and starts a new line there. The day and time are optional too. Pull the dial to set the time in steps of 15 minutes. When you add a task from the Week tab, it starts on the day that is open there.
+- **Edit and pin:** tap the pencil of a task to change anything about it. Tap its pin to keep it first on every tab until it is done.
 - **Notifications:** one day before a task is due, your phone reminds you of it, even when the app is closed. The bell in the upper right shows how many reminders are new. Tap it to see what is due within a day and what is overdue.
 - **More:** the last tab has the light mode, what the app is, its version, and **Check for updates**. If there is a newer version, the same button downloads it.
 
@@ -43,18 +44,18 @@ flutter test
 
 **Check for updates** compares the version of the app with the last [release](https://github.com/Kortzyy/TaskManager/releases) on GitHub. For every new version:
 
-1. Raise the version in two places: `version` in `pubspec.yaml`, for example `1.15.0+16`, and `appVersion` in `lib/utils/app_version.dart`, for example `1.15.0`. `flutter test` checks that they match.
+1. Raise the version in two places: `version` in `pubspec.yaml`, for example `1.16.0+17`, and `appVersion` in `lib/utils/app_version.dart`, for example `1.16.0`. `flutter test` checks that they match.
 2. Push the change, then build the APK with `flutter build apk --release`.
-3. Open [New release](https://github.com/Kortzyy/TaskManager/releases/new) and create a tag with the same version, such as `v1.15.0`. Attach `build/app/outputs/flutter-apk/app-release.apk`, then publish it as the latest release.
+3. Open [New release](https://github.com/Kortzyy/TaskManager/releases/new) and create a tag with the same version, such as `v1.16.0`. Attach `build/app/outputs/flutter-apk/app-release.apk`, then publish it as the latest release.
 
-Which number to raise in a version like `1.14.1+15`:
+Which number to raise in a version like `1.15.0+16`:
 
 | Number | When it goes up |
 | --- | --- |
-| **1**.14.1 | The app changes completely. The two numbers after it start at 0 again. |
-| 1.**14**.1 | Something new is added. The number after it starts at 0 again. |
-| 1.14.**1** | Something is only fixed or adjusted. |
-| +**15** | Every time, by one. Android refuses an update with a lower number than the installed app. |
+| **1**.15.0 | The app changes completely. The two numbers after it start at 0 again. |
+| 1.**15**.0 | Something new is added. The number after it starts at 0 again. |
+| 1.15.**0** | Something is only fixed or adjusted. |
+| +**16** | Every time, by one. Android refuses an update with a lower number than the installed app. |
 
 Build every release on the same computer. Android only installs an update that is signed with the same key as the installed app, and this project signs with the debug key of your computer.
 
@@ -73,10 +74,12 @@ lib/
   main.dart         Starts the app and provides the tasks and settings to every screen
   models/           Task, and the groups used by the list
   providers/        TaskProvider holds the tasks, and SettingsProvider the light mode
-  screens/          Welcome, Today, Week, All, More, New task, and Notifications
+  screens/          Welcome, Today, Week, All, More, Notifications, and the page that
+                    adds and edits tasks
   theme/            Colors and surfaces for both modes, text styles, and the alignment grid
   utils/            Date labels, vibrations, the version, the update check, and calls to the phone
-  widgets/          Logo, dock, bell, add key, task pile, day sheet, time dial, and their parts
+  widgets/          Logo, dock, bell, add key, search field, task pile, task row, day sheet,
+                    time dial, and their parts
 android/app/src/main/kotlin/
                     The Android side of utils/phone.dart, and the reminders
 assets/fonts/       Bricolage Grotesque font files
@@ -90,6 +93,7 @@ Buttons, pickers, and the other Material parts come from Flutter's [material_ui]
 - **One column:** every screen sits in a `PageColumn`, and so does the `Dock` at the bottom. Words start on the left margin, and controls end on the right margin.
 - **The + floats:** on Today, Week, and All, `AddKey` sits above the dock, in line with its right edge. Every page leaves room for it at its end, so it never hides the last task. On a wide screen it sits next to the dock instead.
 - **The bell:** every tab starts with a `PageTitle` that ends with a `BellKey`, so the bell is always in the same place.
+- **Buttons of a task:** `TaskButtons` has the pin, the pencil, and the bin, in this order. In a list they are in the lower right of the row, below the check.
 - **Dark and light:** a widget takes its colors from `context.colors`, its cards and keys from `context.surfaces`, and its text styles from `context.text`. Then it fits both modes. Dark is the default.
 - **Violet accents:** violet is kept for buttons, checks, and whatever is open or selected. It is the same in both modes, and the words on a violet button are always white.
 - **Lit from above:** cards, keys, and the dock are drawn by `Surface`, with a thin rim at the top and a shadow below. A `KeyButton` goes down when you press it.
@@ -110,7 +114,7 @@ Every vibration comes from `Haptics` in `lib/utils/haptics.dart`, so the same ac
 | Method | When |
 | --- | --- |
 | `tick` | Another tab, day, or quarter of an hour goes by |
-| `press` | A key goes down, or a drag has gone far enough to let go |
+| `press` | A key goes down, a task is pinned, or a drag has gone far enough to let go |
 | `success` | A task is finished or saved, or the update check has an answer |
 | `remove` | A task is deleted |
 | `error` | The title is missing, or the update check has failed |
@@ -122,7 +126,8 @@ They follow the touch feedback setting of the phone and need no permission. On A
 `MultiProvider` in `main.dart` shares one `TaskProvider` and one `SettingsProvider` with the whole app.
 
 - Screens that show tasks call `context.watch<TaskProvider>()`, so they rebuild when the tasks change.
-- Buttons call `context.read<TaskProvider>()` to add, finish, delete, or restore a task without listening for changes.
+- Buttons call `context.read<TaskProvider>()` to add, edit, pin, finish, delete, or restore a task without listening for changes.
+- `Task.inOrder` is the order of every list: pinned tasks first, and then the nearest deadline.
 - After every change, `TaskProvider` calls `notifyListeners()`, saves the tasks, and gives the phone the new list of reminders.
 
 ## How the reminders work
@@ -130,6 +135,7 @@ They follow the touch feedback setting of the phone and need no permission. On A
 `Task.remindAt` is the moment of a reminder: one day before the task is due, or 9:00 AM on the day before if the task has no time. `Reminders.kt` asks Android to wake it up for the next one, shows it, and then asks for the one after that. It does the same after the phone restarts.
 
 - **Permission:** Android asks for it when you save the first task that needs a reminder. If you refuse, the page behind the bell has a **Turn on** button.
+- **Changes:** if you move a task to another day, its reminder moves with it.
 - **Timing:** a reminder never comes early, but Android can hold it back for up to an hour to save the battery.
 - **Try it:** add a task for tomorrow at a time that is a few minutes from now. Its reminder comes today, around that time.
 

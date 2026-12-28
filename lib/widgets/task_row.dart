@@ -1,13 +1,18 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/task.dart';
 import '../theme/app_theme.dart';
+import 'page_column.dart';
 import 'strike_text.dart';
 import 'task_actions.dart';
+import 'task_buttons.dart';
 import 'task_check.dart';
 
-// A task in a list: words on the left, controls on the right. Drag it to the
-// right to cross it out, or to the left to delete it.
+// A task in a list. The words are on the left, the check is in the upper right,
+// and the small buttons are below it. Drag the row to the right to cross the
+// task out, or to the left to delete it.
 class TaskRow extends StatelessWidget {
   const TaskRow({
     super.key,
@@ -16,7 +21,6 @@ class TaskRow extends StatelessWidget {
     this.isOverdue = false,
     this.isNew = false,
     this.hasLine = true,
-    this.showDelete = false,
     this.offerUndo = false,
   });
 
@@ -29,87 +33,129 @@ class TaskRow extends StatelessWidget {
 
   // Whether a line separates it from what is above it.
   final bool hasLine;
-  final bool showDelete;
   final bool offerUndo;
 
   @override
   Widget build(BuildContext context) {
-    final caption = this.caption;
-    final text = context.text;
     return Column(
       children: [
         if (hasLine) const _RowLine(),
         TaskGestures(
           task: task,
           offerUndo: offerUndo,
-          builder: (context, strike, toggle) => Padding(
-            padding: const EdgeInsets.only(
-              left: AppGrid.cardPadding,
-              right: AppGrid.cardPadding - TaskCheck.inset,
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 70),
-              child: Row(
-                children: [
-                  Expanded(
-                    // A screen reader reads the words of one task at a time.
-                    child: Semantics(
-                      container: true,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                if (isNew) const _NewDot(),
-                                StrikeText(
-                                  task.title,
-                                  strike: strike,
-                                  style: text.title,
-                                ),
-                              ],
-                            ),
-                            if (caption != null)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 2),
-                                child: Text(
-                                  caption,
-                                  style: text.caption.copyWith(
-                                    color: isOverdue
-                                        ? context.colors.dangerText
-                                        : null,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  if (showDelete)
-                    IconButton(
-                      tooltip: 'Delete "${task.oneLineTitle}"',
-                      onPressed: () => deleteTask(context, task),
-                      color: context.colors.outline,
-                      iconSize: 22,
-                      icon: const Icon(Icons.delete_outline_rounded),
-                    ),
-                  TaskCheck(
-                    title: task.oneLineTitle,
-                    isDone: task.isDone,
-                    strike: strike,
-                    onTap: toggle,
-                  ),
-                ],
+          builder: (context, strike, toggle) => Stack(
+            children: [
+              // A screen reader reads the words of one task at a time.
+              Semantics(container: true, child: _words(context, strike)),
+              Positioned(
+                right: AppGrid.cardPadding - TaskButtons.inset,
+                bottom: 0,
+                child: TaskButtons(task: task),
               ),
-            ),
+              Positioned(
+                right: AppGrid.cardPadding - TaskCheck.inset,
+                child: TaskCheck(
+                  title: task.title,
+                  isDone: task.isDone,
+                  strike: strike,
+                  onTap: toggle,
+                ),
+              ),
+            ],
           ),
         ),
       ],
     );
+  }
+
+  Widget _words(BuildContext context, Strike strike) {
+    final text = context.text;
+    return Padding(
+      padding: const EdgeInsets.only(left: AppGrid.cardPadding),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            // The circle of the check, with the space above it.
+            constraints: const BoxConstraints(minHeight: 38),
+            padding: const EdgeInsets.only(
+              top: 14,
+              right: AppGrid.cardPadding + AppGrid.touchTarget,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (isNew) const _NewDot(),
+                    StrikeText(task.title, strike: strike, style: text.title),
+                  ],
+                ),
+                if (task.note.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3, bottom: 5),
+                    child: Text(task.note, style: text.caption),
+                  ),
+              ],
+            ),
+          ),
+          _Caption(
+            caption ?? '',
+            style: text.caption.copyWith(
+              color: isOverdue ? context.colors.dangerText : null,
+            ),
+            buttons: TaskButtons.widthFor(task),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// The last line of a row, with room for the buttons on the right. A caption
+// that needs more than two lines there goes above the buttons instead.
+class _Caption extends StatelessWidget {
+  const _Caption(this.caption, {required this.style, required this.buttons});
+
+  final String caption;
+  final TextStyle style;
+
+  // How wide the buttons are.
+  final double buttons;
+
+  @override
+  Widget build(BuildContext context) {
+    final height = TaskButtons.buttonSize.height;
+    final right = AppGrid.cardPadding - TaskButtons.inset + buttons;
+    // Every row is as wide as the page allows. The Week tab measures its rows
+    // before they get their place, so a LayoutBuilder can't be used here.
+    final width = PageColumn.widthOf(context) - AppGrid.cardPadding - right;
+    return Container(
+      constraints: BoxConstraints(minHeight: height),
+      alignment: Alignment.centerLeft,
+      padding: _fits(context, width)
+          ? EdgeInsets.only(top: 4, right: right, bottom: 4)
+          : EdgeInsets.only(right: AppGrid.cardPadding, bottom: height),
+      child: Text(caption, style: style),
+    );
+  }
+
+  bool _fits(BuildContext context, double width) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: caption,
+        style: DefaultTextStyle.of(context).style.merge(style),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 2,
+    )..layout();
+    final longestWord = painter.minIntrinsicWidth;
+    painter.layout(maxWidth: math.max(0, width));
+    final fits = !painter.didExceedMaxLines && longestWord <= width;
+    painter.dispose();
+    return fits;
   }
 }
 

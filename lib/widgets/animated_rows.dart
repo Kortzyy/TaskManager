@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-// A column that opens up for a new row, and closes over a row that is gone.
+// A column that opens up for a new row, and closes over a row that is gone. A
+// row that moves does both.
 class AnimatedRows extends StatefulWidget {
   const AnimatedRows({super.key, required this.rows});
 
@@ -30,14 +32,31 @@ class _AnimatedRowsState extends State<AnimatedRows>
     super.didUpdateWidget(oldWidget);
     // On a tab that is hidden, rows come and go at once.
     final isVisible = TickerMode.valuesOf(context).enabled;
-    final before = {for (final row in _rows) row.key: row};
+    // A row that is still closing opens again if it comes back.
+    final before = {
+      for (final row in _rows)
+        if (row.isClosing) row.key: row,
+      for (final row in _rows)
+        if (!row.isClosing) row.key: row,
+    };
     final keys = {for (final row in widget.rows) row.key};
+    if (isVisible) {
+      before.remove(
+        _movedRow(
+          from: [
+            for (final row in _rows)
+              if (before[row.key] == row && keys.contains(row.key)) row.key,
+          ],
+          to: keys.where(before.containsKey).toList(),
+        ),
+      );
+    }
 
     // A closing row stays below the row that it came after.
     final closing = <Key?, List<_Row>>{};
     Key? above;
     for (final row in _rows) {
-      if (keys.contains(row.key)) {
+      if (before[row.key] == row && keys.contains(row.key)) {
         above = row.key;
       } else if (isVisible) {
         (closing[above] ??= []).add(row);
@@ -58,6 +77,19 @@ class _AnimatedRowsState extends State<AnimatedRows>
         ..add(row)
         ..addAll(closing[child.key] ?? const []);
     }
+  }
+
+  // The row that has a new place while all others stay in the same order.
+  static Key? _movedRow({required List<Key?> from, required List<Key?> to}) {
+    for (final (i, key) in to.indexed) {
+      final old = from[i];
+      if (key == old) continue;
+      // Either this row came up, or the one that was here went down.
+      return [key, old].where((moved) {
+        return listEquals([...from]..remove(moved), [...to]..remove(moved));
+      }).firstOrNull;
+    }
+    return null;
   }
 
   void _close(_Row row) {
@@ -85,7 +117,8 @@ class _AnimatedRowsState extends State<AnimatedRows>
       children: [
         for (final row in _rows)
           AnimatedBuilder(
-            key: row.key,
+            // A row that moves is here twice for a moment.
+            key: ObjectKey(row),
             animation: row.open,
             builder: (context, child) => ClipRect(
               clipBehavior: row.open.isCompleted ? Clip.none : Clip.hardEdge,
