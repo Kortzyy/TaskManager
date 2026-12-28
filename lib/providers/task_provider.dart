@@ -105,7 +105,7 @@ class TaskProvider extends ChangeNotifier {
         if (!task.isDone && !task.isReminderSeen && task.date != null)
           {
             'id': task.id,
-            'title': task.title,
+            'title': task.oneLineTitle,
             'remindAt': task.remindAt!.toIso8601String(),
             'deadline': task.deadline!.toIso8601String(),
             'hasTime': task.time != null,

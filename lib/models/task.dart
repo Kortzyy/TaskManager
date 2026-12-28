@@ -31,6 +31,9 @@ class Task {
   final TimeOfDay? time;
   final bool isDone;
 
+  // The title for places that have room for one line only.
+  String get oneLineTitle => title.replaceAll(RegExp(r'\s*\n\s*'), ' ');
+
   // Whether you have opened the notifications since the reminder came.
   final bool isReminderSeen;
 

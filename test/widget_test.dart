@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -18,6 +19,7 @@ import 'package:task_manager/utils/phone.dart';
 import 'package:task_manager/widgets/app_logo.dart';
 import 'package:task_manager/widgets/dock.dart';
 import 'package:task_manager/widgets/key_button.dart';
+import 'package:task_manager/widgets/strike_text.dart';
 import 'package:task_manager/widgets/surface.dart';
 import 'package:task_manager/widgets/time_dial.dart';
 
@@ -296,6 +298,121 @@ void main() {
     expect(tester.testTextInput.isVisible, isTrue);
     expect(provider.tasks, isEmpty);
     expect(felt.last, 'errorNotification');
+  });
+
+  testWidgets('Enter starts a new line instead of saving the task', (
+    tester,
+  ) async {
+    final provider = await openApp(tester);
+    await tester.tap(find.byTooltip('Add task'));
+    await tester.pumpAndSettle();
+    // This is what gives the keyboard an Enter key instead of a check mark.
+    final keyboard = tester.testTextInput.setClientArgs!;
+    expect(keyboard['inputAction'], 'TextInputAction.newline');
+    expect(
+      keyboard['inputType'],
+      containsPair('name', 'TextInputType.multiline'),
+    );
+
+    // Keyboards leave spaces behind words, and the last line can be empty.
+    const typed = 'Groceries \nMilk  \n\nEggs\n';
+    await tester.enterText(find.byType(TextField), typed);
+    await tester.testTextInput.receiveAction(TextInputAction.newline);
+    await tester.pumpAndSettle();
+    expect(provider.tasks, isEmpty);
+    expect(tester.testTextInput.isVisible, isTrue);
+
+    await tester.tap(find.text('Save task'));
+    await tester.pumpAndSettle();
+    expect(provider.tasks.single.title, 'Groceries\nMilk\n\nEggs');
+  });
+
+  // On its side, a phone has no room for both the words and the save key.
+  for (final (name, size, keyboard, keyStays) in [
+    ('a phone', const Size(360, 800), 300.0, true),
+    ('a small phone', const Size(320, 568), 216.0, true),
+    ('a phone on its side', const Size(800, 360), 190.0, false),
+  ]) {
+    testWidgets('a long task can be typed and saved on $name', (tester) async {
+      final provider = await openApp(tester, size: size);
+      await tester.tap(find.byTooltip('Add task'));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      final lines = [for (var i = 1; i <= 12; i++) 'Line $i'];
+      await tester.enterText(find.byType(TextField), lines.join('\n'));
+      await tester.pumpAndSettle();
+
+      final save = find.widgetWithText(KeyButton, 'Save task');
+      final keyboardTop = size.height - keyboard;
+      if (keyStays) {
+        expect(tester.getRect(save).bottom, lessThan(keyboardTop));
+      }
+
+      // The line that you are typing is in view, and so is the one above it.
+      final field = tester
+          .state<EditableTextState>(find.byType(EditableText))
+          .renderEditable;
+      final cursor = field.getLocalRectForCaret(field.selection!.extent);
+      final top = field.localToGlobal(cursor.topLeft).dy;
+      expect(top, greaterThan(cursor.height));
+      // The page fades out just above the key.
+      final end = keyStays ? tester.getRect(save).top - 24 : keyboardTop;
+      expect(top + cursor.height, lessThan(end));
+      expect(field.size.height, greaterThan(12 * 44));
+
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(provider.tasks.single.title, lines.join('\n'));
+    });
+  }
+
+  testWidgets('a task with many lines is complete in the lists', (
+    tester,
+  ) async {
+    final phone = FakePhone(tester);
+    final provider = await openApp(tester);
+    final today = DateUtils.dateOnly(DateTime.now());
+    final lines = [for (var i = 1; i <= 9; i++) 'Line $i'];
+    provider
+      ..addTask(lines.join('\n'), date: today)
+      ..addTask('Milk\n\nEggs', date: addDays(today, 5));
+    await tester.pumpAndSettle();
+    // The card in front has room for six lines, and the one behind it for one.
+    expect(inFront('${lines.take(6).join('\n')}…'), findsOneWidget);
+    expect(find.text('Milk Eggs'), findsOneWidget);
+    expect(phone.reminders, ['Milk Eggs']);
+
+    void expectAllLines() {
+      final text = find.descendant(
+        of: find.text(lines.join('\n')),
+        matching: find.byType(RichText),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(text);
+      expect(paragraph.didExceedMaxLines, isFalse);
+    }
+
+    await openTab(tester, 'Week');
+    expectAllLines();
+    await tester.tap(find.byTooltip('Notifications'));
+    await tester.pumpAndSettle();
+    expectAllLines();
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    await openTab(tester, 'All');
+    expectAllLines();
+
+    // Only the lines with words on them are crossed out.
+    await tester.tap(find.bySemanticsLabel('Mark "Milk Eggs" as done'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Done  '));
+    await tester.pumpAndSettle();
+    expect(find.byType(StrikeText), paintsExactlyCountTimes(#drawRRect, 2));
+
+    await tester.tap(find.byTooltip('Delete "Milk Eggs"'));
+    await tester.pumpAndSettle();
+    expect(find.text('Deleted "Milk Eggs"'), findsOneWidget);
   });
 
   testWidgets('finishing the next task brings up the one after it, with undo', (
@@ -613,7 +730,8 @@ void main() {
           'Uncharacteristically long words',
           date: today,
           time: const TimeOfDay(hour: 23, minute: 59),
-        );
+        )
+        ..addTask('A list\n\nwith\na\nfew\nshort\nlines', date: today);
       await tester.pumpAndSettle();
       await openTab(tester, 'All');
       await openTab(tester, 'More');
@@ -635,6 +753,9 @@ void main() {
       }
       await openTab(tester, 'Today');
       await tester.tap(find.byTooltip('Add task'));
+      await tester.pumpAndSettle();
+      expect(find.text('Save task'), findsOneWidget);
+      tester.view.viewInsets = FakeViewPadding(bottom: size.height * 0.45);
       await tester.pumpAndSettle();
       expect(find.text('Save task'), findsOneWidget);
     });

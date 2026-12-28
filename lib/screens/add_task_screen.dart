@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -29,6 +30,13 @@ class AddTaskScreen extends StatefulWidget {
 
 class _AddTaskScreenState extends State<AddTaskScreen>
     with SingleTickerProviderStateMixin {
+  // On a screen with less room than this, such as a phone on its side with the
+  // keyboard open, the save key scrolls along instead of covering the words.
+  static const _roomForKey = 340.0;
+
+  // How far above the save key the page starts to fade out.
+  static const _fade = 24.0;
+
   final _title = TextEditingController();
   final _titleFocus = FocusNode();
   late final _shake = AnimationController(
@@ -91,7 +99,9 @@ class _AddTaskScreenState extends State<AddTaskScreen>
   }
 
   void _save() {
-    final title = _title.text.trim();
+    // Keyboards leave a space behind the last word of a line.
+    final lines = LineSplitter.split(_title.text.trim());
+    final title = lines.map((line) => line.trimRight()).join('\n');
     if (title.isEmpty) {
       Haptics.error();
       setState(() => _titleIsMissing = true);
@@ -105,68 +115,106 @@ class _AddTaskScreenState extends State<AddTaskScreen>
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final date = _date;
-
     return Scaffold(
       body: Backdrop(
-        child: LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: Padding(
-                padding: MediaQuery.paddingOf(context),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
+        child: SafeArea(
+          top: false,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final hasRoom = constraints.maxHeight >= _roomForKey;
+              return Column(
+                children: [
+                  Expanded(
+                    child: Stack(
+                      fit: StackFit.expand,
                       children: [
-                        PageColumn(child: _header()),
-                        PageColumn(child: _titleField()),
-                        const SizedBox(height: 20),
-                        PageColumn(
-                          child: _SectionTitle(
-                            'Day',
-                            value: Text(
-                              date == null ? 'No date' : relativeDay(date, now),
-                              style: context.text.accent,
-                            ),
+                        SingleChildScrollView(
+                          padding: EdgeInsets.only(
+                            top: MediaQuery.paddingOf(context).top,
+                          ),
+                          child: Column(
+                            children: [
+                              _fields(),
+                              const SizedBox(height: _fade),
+                              if (!hasRoom) _saveKey(),
+                            ],
                           ),
                         ),
-                        PageColumn(
-                          margin: 0,
-                          child: DayStrip(
-                            date: date,
-                            now: now,
-                            onChanged: _setDate,
-                            onPickOther: _pickDate,
-                          ),
-                        ),
-                        // A time needs a date, so it only shows with one.
-                        AnimatedRows(
-                          rows: [
-                            if (date != null)
-                              PageColumn(
-                                key: const ValueKey('time'),
-                                child: _timeSection(date, now),
-                              ),
-                          ],
-                        ),
+                        if (hasRoom) _shade(),
                       ],
                     ),
-                    PageColumn(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 24, bottom: 20),
-                        child: _saveKey(),
-                      ),
+                  ),
+                  if (hasRoom)
+                    ColoredBox(
+                      color: context.colors.background,
+                      child: _saveKey(),
                     ),
-                  ],
-                ),
-              ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _shade() {
+    final color = context.colors.background;
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: IgnorePointer(
+        child: Container(
+          height: _fade,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [color.withValues(alpha: 0), color],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _fields() {
+    final now = DateTime.now();
+    final date = _date;
+
+    return Column(
+      children: [
+        PageColumn(child: _header()),
+        PageColumn(child: _titleField()),
+        const SizedBox(height: 20),
+        PageColumn(
+          child: _SectionTitle(
+            'Day',
+            value: Text(
+              date == null ? 'No date' : relativeDay(date, now),
+              style: context.text.accent,
+            ),
+          ),
+        ),
+        PageColumn(
+          margin: 0,
+          child: DayStrip(
+            date: date,
+            now: now,
+            onChanged: _setDate,
+            onPickOther: _pickDate,
+          ),
+        ),
+        // A time needs a date, so it only shows with one.
+        AnimatedRows(
+          rows: [
+            if (date != null)
+              PageColumn(
+                key: const ValueKey('time'),
+                child: _timeSection(date, now),
+              ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -216,10 +264,10 @@ class _AddTaskScreenState extends State<AddTaskScreen>
               controller: _title,
               focusNode: _titleFocus,
               minLines: 2,
-              maxLines: 4,
+              maxLines: null,
               textCapitalization: TextCapitalization.sentences,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _save(),
+              // Enter starts a new line. Only the save key saves the task.
+              textInputAction: TextInputAction.newline,
               onChanged: (_) {
                 if (_titleIsMissing) setState(() => _titleIsMissing = false);
               },
@@ -300,30 +348,33 @@ class _AddTaskScreenState extends State<AddTaskScreen>
   }
 
   Widget _saveKey() {
-    return SizedBox(
-      height: 64,
-      child: KeyButton(
-        onTap: _save,
-        style: AppSurfaces.violetKey,
-        radius: 22,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Save task',
-                  style: context.text.heading.copyWith(
-                    color: AppColors.onPrimary,
+    return PageColumn(
+      child: Container(
+        height: 64,
+        margin: const EdgeInsets.only(bottom: 20),
+        child: KeyButton(
+          onTap: _save,
+          style: AppSurfaces.violetKey,
+          radius: 22,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Save task',
+                    style: context.text.heading.copyWith(
+                      color: AppColors.onPrimary,
+                    ),
                   ),
                 ),
-              ),
-              const Icon(
-                Icons.check_rounded,
-                size: 28,
-                color: AppColors.onPrimary,
-              ),
-            ],
+                const Icon(
+                  Icons.check_rounded,
+                  size: 28,
+                  color: AppColors.onPrimary,
+                ),
+              ],
+            ),
           ),
         ),
       ),

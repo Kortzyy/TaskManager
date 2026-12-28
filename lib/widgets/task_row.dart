@@ -68,7 +68,6 @@ class TaskRow extends StatelessWidget {
                                   task.title,
                                   strike: strike,
                                   style: text.title,
-                                  maxLines: 3,
                                 ),
                               ],
                             ),
@@ -92,14 +91,14 @@ class TaskRow extends StatelessWidget {
                   const SizedBox(width: 8),
                   if (showDelete)
                     IconButton(
-                      tooltip: 'Delete "${task.title}"',
+                      tooltip: 'Delete "${task.oneLineTitle}"',
                       onPressed: () => deleteTask(context, task),
                       color: context.colors.outline,
                       iconSize: 22,
                       icon: const Icon(Icons.delete_outline_rounded),
                     ),
                   TaskCheck(
-                    title: task.title,
+                    title: task.oneLineTitle,
                     isDone: task.isDone,
                     strike: strike,
                     onTap: toggle,

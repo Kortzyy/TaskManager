@@ -62,7 +62,10 @@ void deleteTask(BuildContext context, Task task) {
   final index = provider.deleteTask(task.id);
   if (index == -1) return;
   Haptics.remove();
-  showUndo('Deleted "${task.title}"', () => provider.restoreTask(index, task));
+  showUndo(
+    'Deleted "${task.oneLineTitle}"',
+    () => provider.restoreTask(index, task),
+  );
 }
 
 // Looks up everything the message needs right away, because the widget that

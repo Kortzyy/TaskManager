@@ -34,7 +34,7 @@ class StrikeText extends StatelessWidget {
     super.key,
     required this.strike,
     required this.style,
-    this.maxLines = 2,
+    this.maxLines,
     this.textScaler,
     this.lead = 0,
     this.showMarker = false,
@@ -44,7 +44,9 @@ class StrikeText extends StatelessWidget {
   final String text;
   final Strike strike;
   final TextStyle style;
-  final int maxLines;
+
+  // Without it, the text takes as many lines as it needs.
+  final int? maxLines;
   final TextScaler? textScaler;
 
   // How far in front of the text the line starts.
@@ -68,7 +70,7 @@ class StrikeText extends StatelessWidget {
       text,
       style: style,
       maxLines: maxLines,
-      overflow: TextOverflow.ellipsis,
+      overflow: maxLines == null ? null : TextOverflow.ellipsis,
       textScaler: textScaler,
     ),
   );
@@ -124,7 +126,8 @@ class _RenderStrikeLine extends RenderProxyBox {
   Color _gapColor;
   AppColors _colors;
 
-  // One box per row of text, and where the letters stand in the first one.
+  // One box per row of text, without the rows that are left blank, and where
+  // the letters stand in the first one.
   List<Rect> _rows = const [];
   double _baseline = 0;
   double _fontSize = 0;
@@ -184,6 +187,7 @@ class _RenderStrikeLine extends RenderProxyBox {
     );
     for (final box in paragraph.getBoxesForSelection(everything)) {
       final rect = box.toRect();
+      if (rect.isEmpty) continue;
       if (rows.isNotEmpty && (rows.last.top - rect.top).abs() < 1) {
         rows.last = rows.last.expandToInclude(rect);
       } else {

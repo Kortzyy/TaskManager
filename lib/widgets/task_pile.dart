@@ -129,7 +129,6 @@ class _TaskPileState extends State<TaskPile>
             isPulled: front != null && front.id == _pulledId,
             front: front == null
                 ? _EmptyFace(
-                    title: _emptyTitle,
                     note: widget.hasTasks
                         ? 'Nothing is waiting for you'
                         : 'Add the first thing on your mind',
@@ -252,7 +251,7 @@ class _PileLayout {
 // The front of a card, with its title as large as it can be without splitting
 // a word or running over too many lines.
 class _Face {
-  const _Face(this.style, this.maxLines, this.scaler, this.height);
+  const _Face(this.title, this.style, this.maxLines, this.scaler, this.height);
 
   factory _Face.of(
     String title, {
@@ -260,19 +259,26 @@ class _Face {
     required TextScaler scaler,
     required AppText text,
   }) {
+    late String shown;
     late TextStyle style;
     late int maxLines;
     late double textHeight;
-    for (final (size, lines) in const [(52.0, 2), (44.0, 3), (34.0, 4)]) {
-      style = text.display(size);
+    for (final (size, lines, height) in const [
+      (52.0, 2, 1.04),
+      (44.0, 3, 1.04),
+      (34.0, 4, 1.04),
+      (26.0, 6, 1.18),
+    ]) {
+      style = text.display(size, height: height);
       maxLines = lines;
       final painter = TextPainter(
         text: TextSpan(text: title, style: style),
         textDirection: TextDirection.ltr,
         textScaler: scaler,
         maxLines: maxLines,
-        ellipsis: '\u2026',
+        ellipsis: _dots,
       )..layout(maxWidth: width);
+      shown = _shownBy(painter, title);
       textHeight = painter.height;
       final fits =
           !painter.didExceedMaxLines && painter.minIntrinsicWidth <= width;
@@ -282,6 +288,7 @@ class _Face {
     final captionHeight =
         scaler.scale(text.accent.fontSize!) * text.accent.height!;
     return _Face(
+      shown,
       style,
       maxLines,
       scaler,
@@ -295,12 +302,28 @@ class _Face {
     );
   }
 
+  // A title that is cut off within a line ends in dots by itself. This adds
+  // them when it is cut off between two lines.
+  static String _shownBy(TextPainter painter, String title) {
+    if (!painter.didExceedMaxLines) return title;
+    final lastLine = Offset(0, painter.height - 1);
+    final end = painter
+        .getLineBoundary(painter.getPositionForOffset(lastLine))
+        .end;
+    return title.startsWith('\n', end)
+        ? '${title.substring(0, end)}$_dots'
+        : title;
+  }
+
+  static const _dots = '\u2026';
   static const _above = 22.0;
   static const _aboveTitle = 12.0;
   static const _belowTitle = 28.0;
   static const _below = 22.0;
   static const keySize = Size(86, 60);
 
+  // The part of the title that there is room for.
+  final String title;
   final TextStyle style;
   final int maxLines;
   final TextScaler scaler;
@@ -516,7 +539,7 @@ class _TaskFace extends StatelessWidget {
         caption: dueLabel(context, task, now),
         isOverdue: task.isOverdue(now),
         title: StrikeText(
-          task.title,
+          face.title,
           strike: strike,
           style: face.style,
           maxLines: face.maxLines,
@@ -545,13 +568,11 @@ class _TaskFace extends StatelessWidget {
 // The front of the pile when there is nothing left to do.
 class _EmptyFace extends StatelessWidget {
   const _EmptyFace({
-    required this.title,
     required this.note,
     required this.face,
     required this.onAdd,
   });
 
-  final String title;
   final String note;
   final _Face face;
   final VoidCallback onAdd;
@@ -560,7 +581,7 @@ class _EmptyFace extends StatelessWidget {
   Widget build(BuildContext context) => _FaceLayout(
     face: face,
     title: Text(
-      title,
+      face.title,
       style: face.style,
       maxLines: face.maxLines,
       textScaler: face.scaler,
@@ -682,7 +703,7 @@ class _TaskEdge extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         StrikeText(
-                          task.title,
+                          task.oneLineTitle,
                           strike: strike,
                           style: context.text.title,
                           maxLines: 1,
@@ -706,7 +727,7 @@ class _TaskEdge extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             TaskCheck(
-              title: task.title,
+              title: task.oneLineTitle,
               isDone: task.isDone,
               strike: strike,
               onTap: toggle,

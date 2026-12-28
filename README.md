@@ -9,7 +9,7 @@ A simple, modern task manager built with Flutter and Provider.
 - **Today:** a pile of cards with the next task in front. Drag across its title to cross it out, or tap the check. Tap another card to bring it to the front.
 - **Week:** how full each day is. Every block is a task: filled when it is done, outlined when it isn't, and red when it is overdue. Tap a day, or slide over the days, to see the tasks.
 - **All:** every task, grouped into overdue, today, coming up, and no date. Finished tasks have their own side. Swipe left or tap the bin to delete a task, and tap **Undo** if you change your mind.
-- **New task:** tap **+** on Today, Week, or All, then write a title. The day and time are optional. Pull the dial to set the time in steps of 15 minutes. When you add a task from the Week tab, it starts on the day that is open there.
+- **New task:** tap **+** on Today, Week, or All, then write what needs doing. Enter starts a new line, and **Save task** saves it. The day and time are optional. Pull the dial to set the time in steps of 15 minutes. When you add a task from the Week tab, it starts on the day that is open there.
 - **Notifications:** one day before a task is due, your phone reminds you of it, even when the app is closed. The bell in the upper right shows how many reminders are new. Tap it to see what is due within a day and what is overdue.
 - **More:** the last tab has the light mode, what the app is, its version, and **Check for updates**. If there is a newer version, the same button downloads it.
 
@@ -43,18 +43,18 @@ flutter test
 
 **Check for updates** compares the version of the app with the last [release](https://github.com/Kortzyy/TaskManager/releases) on GitHub. For every new version:
 
-1. Raise the version in two places: `version` in `pubspec.yaml`, for example `1.15.0+15`, and `appVersion` in `lib/utils/app_version.dart`, for example `1.15.0`. `flutter test` checks that they match.
+1. Raise the version in two places: `version` in `pubspec.yaml`, for example `1.15.0+16`, and `appVersion` in `lib/utils/app_version.dart`, for example `1.15.0`. `flutter test` checks that they match.
 2. Push the change, then build the APK with `flutter build apk --release`.
 3. Open [New release](https://github.com/Kortzyy/TaskManager/releases/new) and create a tag with the same version, such as `v1.15.0`. Attach `build/app/outputs/flutter-apk/app-release.apk`, then publish it as the latest release.
 
-Which number to raise in a version like `1.14.0+14`:
+Which number to raise in a version like `1.14.1+15`:
 
 | Number | When it goes up |
 | --- | --- |
-| **1**.14.0 | The app changes completely. The two numbers after it start at 0 again. |
-| 1.**14**.0 | Something new is added. The number after it starts at 0 again. |
-| 1.14.**0** | Something is only fixed or adjusted. |
-| +**14** | Every time, by one. Android refuses an update with a lower number than the installed app. |
+| **1**.14.1 | The app changes completely. The two numbers after it start at 0 again. |
+| 1.**14**.1 | Something new is added. The number after it starts at 0 again. |
+| 1.14.**1** | Something is only fixed or adjusted. |
+| +**15** | Every time, by one. Android refuses an update with a lower number than the installed app. |
 
 Build every release on the same computer. Android only installs an update that is signed with the same key as the installed app, and this project signs with the debug key of your computer.
 
