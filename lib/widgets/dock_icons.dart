@@ -6,7 +6,7 @@ import '../theme/app_theme.dart';
 
 // The icons of the bottom bar show what is behind them: today's date, and how
 // full the days of this week are.
-enum DockIcon { today, week, all }
+enum DockIcon { today, week, all, more }
 
 class DockIconView extends StatelessWidget {
   const DockIconView({
@@ -14,7 +14,7 @@ class DockIconView extends StatelessWidget {
     required this.icon,
     required this.selected,
     required this.today,
-    required this.load,
+    this.load = const [],
   });
 
   static const size = 26.0;
@@ -28,29 +28,47 @@ class DockIconView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     return TweenAnimationBuilder<double>(
       tween: Tween(end: selected ? 1 : 0),
       duration: const Duration(milliseconds: 360),
       builder: (context, lit, _) => CustomPaint(
         size: const Size.square(size),
         painter: switch (icon) {
-          DockIcon.today => _TodayPainter(lit, today.day),
-          DockIcon.week => _WeekPainter(lit, selected, load),
-          DockIcon.all => _AllPainter(lit, selected),
+          DockIcon.today => _TodayPainter(colors, lit, today.day),
+          DockIcon.week => _WeekPainter(colors, lit, selected, load),
+          DockIcon.all => _AllPainter(colors, lit, selected),
+          DockIcon.more => _MorePainter(colors, lit, selected),
         },
       ),
     );
   }
 }
 
-Color _colorAt(double lit) =>
-    Color.lerp(AppColors.textMuted, AppColors.primaryLight, lit)!;
+// What the painters of the icons have in common.
+abstract class _IconPainter extends CustomPainter {
+  const _IconPainter(this.colors, this.lit);
+
+  final AppColors colors;
+
+  // From 0 to 1 when the tab opens, and back when it closes.
+  final double lit;
+
+  Color get color => Color.lerp(colors.textMuted, colors.mark, lit)!;
+
+  // The parts of an icon move one after the other. This is how far the part
+  // with this number is, when each starts [delay] after the one before it.
+  double partOf(int i, double delay) => (lit * 1.6 - i * delay).clamp(0.0, 1.0);
+
+  @override
+  bool shouldRepaint(_IconPainter oldDelegate) =>
+      colors != oldDelegate.colors || lit != oldDelegate.lit;
+}
 
 // A calendar page with today's date on it. It fills up when it is selected.
-class _TodayPainter extends CustomPainter {
-  const _TodayPainter(this.lit, this.day);
+class _TodayPainter extends _IconPainter {
+  const _TodayPainter(super.colors, super.lit, this.day);
 
-  final double lit;
   final int day;
 
   @override
@@ -63,7 +81,7 @@ class _TodayPainter extends CustomPainter {
       ..drawRRect(
         page,
         Paint()
-          ..color = _colorAt(lit)
+          ..color = color
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.2,
       )
@@ -71,7 +89,7 @@ class _TodayPainter extends CustomPainter {
       ..translate(size.width / 2, size.height / 2)
       ..scale(Curves.easeOutBack.transform(lit))
       ..translate(-size.width / 2, -size.height / 2)
-      ..drawRRect(page, Paint()..color = AppColors.primaryLight)
+      ..drawRRect(page, Paint()..color = colors.mark)
       ..restore();
 
     final number = TextPainter(
@@ -82,7 +100,7 @@ class _TodayPainter extends CustomPainter {
           fontWeight: FontWeight.w700,
           fontSize: 12.5,
           height: 1,
-          color: Color.lerp(AppColors.text, AppColors.background, lit),
+          color: Color.lerp(colors.text, colors.background, lit),
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -100,14 +118,13 @@ class _TodayPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TodayPainter oldDelegate) =>
-      lit != oldDelegate.lit || day != oldDelegate.day;
+      super.shouldRepaint(oldDelegate) || day != oldDelegate.day;
 }
 
 // Seven bars, one for each day. More tasks make a higher bar.
-class _WeekPainter extends CustomPainter {
-  const _WeekPainter(this.lit, this.selected, this.load);
+class _WeekPainter extends _IconPainter {
+  const _WeekPainter(super.colors, super.lit, this.selected, this.load);
 
-  final double lit;
   final bool selected;
   final List<int> load;
 
@@ -120,9 +137,7 @@ class _WeekPainter extends CustomPainter {
     for (final (i, tasks) in load.indexed) {
       // When the tab opens, the bars rise one after the other.
       final risen = selected
-          ? Curves.easeOutBack.transform(
-              ((lit * 1.6 - i * 0.1) / 1).clamp(0.0, 1.0),
-            )
+          ? Curves.easeOutBack.transform(partOf(i, 0.1))
           : 1.0;
       final height =
           math.min(highest, lowest + tasks * 4.0) * (0.45 + 0.55 * risen);
@@ -131,35 +146,30 @@ class _WeekPainter extends CustomPainter {
           Rect.fromLTWH(i * step, size.height - 2 - height, width, height),
           const Radius.circular(width / 2),
         ),
-        Paint()..color = _colorAt(lit),
+        Paint()..color = color,
       );
     }
   }
 
   @override
   bool shouldRepaint(_WeekPainter oldDelegate) =>
-      lit != oldDelegate.lit || load != oldDelegate.load;
+      super.shouldRepaint(oldDelegate) || load != oldDelegate.load;
 }
 
 // Three lines of a list, written from left to right.
-class _AllPainter extends CustomPainter {
-  const _AllPainter(this.lit, this.selected);
+class _AllPainter extends _IconPainter {
+  const _AllPainter(super.colors, super.lit, this.selected);
 
-  final double lit;
   final bool selected;
 
   @override
   void paint(Canvas canvas, Size size) {
     final pen = Paint()
-      ..color = _colorAt(lit)
+      ..color = color
       ..strokeWidth = 2.8
       ..strokeCap = StrokeCap.round;
     for (final (i, end) in const [23.0, 23.0, 15.0].indexed) {
-      final written = selected
-          ? Curves.easeOut.transform(
-              ((lit * 1.6 - i * 0.3) / 1).clamp(0.0, 1.0),
-            )
-          : 1.0;
+      final written = selected ? Curves.easeOut.transform(partOf(i, 0.3)) : 1.0;
       final y = 6.0 + i * 7;
       canvas.drawLine(
         Offset(3, y),
@@ -168,7 +178,20 @@ class _AllPainter extends CustomPainter {
       );
     }
   }
+}
+
+// Three dots, which jump up one after the other.
+class _MorePainter extends _IconPainter {
+  const _MorePainter(super.colors, super.lit, this.selected);
+
+  final bool selected;
 
   @override
-  bool shouldRepaint(_AllPainter oldDelegate) => lit != oldDelegate.lit;
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    for (final (i, x) in const [4.5, 13.0, 21.5].indexed) {
+      final jump = selected ? math.sin(partOf(i, 0.3) * math.pi) : 0.0;
+      canvas.drawCircle(Offset(x, size.height / 2 - 6 * jump), 2.6, paint);
+    }
+  }
 }

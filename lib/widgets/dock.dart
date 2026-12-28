@@ -8,7 +8,7 @@ import 'page_column.dart';
 import 'sliding_keys.dart';
 import 'surface.dart';
 
-// The navigation bar: three tabs of the same size on one panel, which lines up
+// The navigation bar: four tabs of the same size on one panel, which lines up
 // with everything above it.
 class Dock extends StatelessWidget {
   const Dock({
@@ -19,7 +19,7 @@ class Dock extends StatelessWidget {
     required this.load,
   });
 
-  static const labels = ['Today', 'Week', 'All'];
+  static const labels = ['Today', 'Week', 'All', 'More'];
 
   static const height = 76.0;
 
@@ -40,7 +40,7 @@ class Dock extends StatelessWidget {
     final below = math.max(16.0, safe + 8);
 
     return CustomPaint(
-      painter: const _Shade(),
+      painter: _Shade(context.colors.background),
       child: Padding(
         padding: EdgeInsets.only(top: marginTop, bottom: below),
         child: PageColumn(
@@ -49,7 +49,7 @@ class Dock extends StatelessWidget {
             child: SizedBox(
               height: height,
               child: Surface(
-                style: SurfaceStyle.bar,
+                style: context.surfaces.bar,
                 radius: _radius,
                 child: Material(
                   type: MaterialType.transparency,
@@ -87,8 +87,8 @@ class Dock extends StatelessWidget {
           Text(
             labels[i],
             maxLines: 1,
-            style: AppText.label.copyWith(
-              color: selected ? AppColors.text : null,
+            style: context.text.label.copyWith(
+              color: selected ? context.colors.text : null,
             ),
           ),
         ],
@@ -97,12 +97,14 @@ class Dock extends StatelessWidget {
   }
 }
 
-// Darkens the page behind the dock, so that what scrolls past never gets in
+// Fades the page out behind the dock, so that what scrolls past never gets in
 // the way of the labels.
 class _Shade extends CustomPainter {
-  const _Shade();
+  const _Shade(this.color);
 
   static const _above = 40.0;
+
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -114,9 +116,9 @@ class _Shade extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            AppColors.background.withValues(alpha: 0),
-            AppColors.background.withValues(alpha: 0.92),
-            AppColors.background,
+            color.withValues(alpha: 0),
+            color.withValues(alpha: 0.92),
+            color,
           ],
           stops: const [0, 0.55, 0.85],
         ).createShader(area),
@@ -127,5 +129,5 @@ class _Shade extends CustomPainter {
   bool hitTest(Offset position) => false;
 
   @override
-  bool shouldRepaint(_Shade oldDelegate) => false;
+  bool shouldRepaint(_Shade oldDelegate) => color != oldDelegate.color;
 }

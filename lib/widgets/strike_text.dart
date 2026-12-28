@@ -38,7 +38,7 @@ class StrikeText extends StatelessWidget {
     this.textScaler,
     this.lead = 0,
     this.showMarker = false,
-    this.gapColor = AppColors.card,
+    this.gapColor,
   });
 
   final String text;
@@ -53,15 +53,17 @@ class StrikeText extends StatelessWidget {
   // Keeps the marker in view when nobody holds it.
   final bool showMarker;
 
-  // The color behind the text. It leaves a gap between marker and letters.
-  final Color gapColor;
+  // The color behind the text, if that is not a card. It leaves a gap between
+  // marker and letters.
+  final Color? gapColor;
 
   @override
   Widget build(BuildContext context) => _StrikeLine(
     strike: strike,
     lead: lead,
     showMarker: showMarker,
-    gapColor: gapColor,
+    gapColor: gapColor ?? context.colors.card,
+    colors: context.colors,
     child: Text(
       text,
       style: style,
@@ -78,6 +80,7 @@ class _StrikeLine extends SingleChildRenderObjectWidget {
     required this.lead,
     required this.showMarker,
     required this.gapColor,
+    required this.colors,
     required Text super.child,
   });
 
@@ -85,10 +88,11 @@ class _StrikeLine extends SingleChildRenderObjectWidget {
   final double lead;
   final bool showMarker;
   final Color gapColor;
+  final AppColors colors;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderStrikeLine(strike, lead, showMarker, gapColor);
+      _RenderStrikeLine(strike, lead, showMarker, gapColor, colors);
 
   @override
   void updateRenderObject(
@@ -100,17 +104,25 @@ class _StrikeLine extends SingleChildRenderObjectWidget {
       lead,
       showMarker,
       gapColor,
+      colors,
     );
   }
 }
 
 class _RenderStrikeLine extends RenderProxyBox {
-  _RenderStrikeLine(this._strike, this._lead, this._showMarker, this._gapColor);
+  _RenderStrikeLine(
+    this._strike,
+    this._lead,
+    this._showMarker,
+    this._gapColor,
+    this._colors,
+  );
 
   Strike _strike;
   double _lead;
   bool _showMarker;
   Color _gapColor;
+  AppColors _colors;
 
   // One box per row of text, and where the letters stand in the first one.
   List<Rect> _rows = const [];
@@ -118,7 +130,13 @@ class _RenderStrikeLine extends RenderProxyBox {
   double _fontSize = 0;
   double _extent = 0;
 
-  void update(Strike strike, double lead, bool showMarker, Color gapColor) {
+  void update(
+    Strike strike,
+    double lead,
+    bool showMarker,
+    Color gapColor,
+    AppColors colors,
+  ) {
     if (attached) _stopListening();
     _strike = strike;
     if (attached) _listen();
@@ -126,6 +144,7 @@ class _RenderStrikeLine extends RenderProxyBox {
     _lead = lead;
     _showMarker = showMarker;
     _gapColor = gapColor;
+    _colors = colors;
     _strike.onExtent?.call(_extent);
     markNeedsPaint();
   }
@@ -251,8 +270,8 @@ class _RenderStrikeLine extends RenderProxyBox {
           bottomRight: Radius.circular(thickness),
         ),
         Paint()
-          ..shader = const LinearGradient(
-            colors: [AppColors.primary, AppColors.primaryLight],
+          ..shader = LinearGradient(
+            colors: [AppColors.primary, _colors.mark],
           ).createShader(Rect.fromLTRB(-_lead, 0, _extent - _lead, 1)),
       );
     }
@@ -280,7 +299,7 @@ class _RenderStrikeLine extends RenderProxyBox {
     canvas.drawRRect(
       marker.inflate(2 + 3 * held),
       Paint()
-        ..color = AppColors.primaryLight.withValues(alpha: 0.6 * opacity)
+        ..color = _colors.mark.withValues(alpha: 0.6 * opacity)
         ..maskFilter = MaskFilter.blur(BlurStyle.normal, glow / 2),
     );
     // Between the letters the marker needs a gap, to stand out from them.
@@ -295,8 +314,8 @@ class _RenderStrikeLine extends RenderProxyBox {
       marker,
       Paint()
         ..color = Color.lerp(
-          AppColors.primaryLight,
-          Colors.white,
+          _colors.mark,
+          _colors.text,
           held,
         )!.withValues(alpha: opacity),
     );

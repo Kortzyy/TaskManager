@@ -1,22 +1,33 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/task_provider.dart';
 import '../utils/date_labels.dart';
+import '../theme/app_theme.dart';
 import '../utils/haptics.dart';
+import '../utils/phone.dart';
 import '../widgets/add_key.dart';
 import '../widgets/backdrop.dart';
+import '../widgets/bell_key.dart';
 import '../widgets/dock.dart';
 import '../widgets/expand_route.dart';
+import '../widgets/page_column.dart';
 import 'add_task_screen.dart';
+import 'more_screen.dart';
+import 'notifications_screen.dart';
 import 'task_list_screen.dart';
 import 'today_screen.dart';
 import 'week_screen.dart';
 
-// Holds the three tabs, the dock that switches between them, and the key that
+// Holds the four tabs, the dock that switches between them, and the key that
 // adds a task.
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key});
+  const HomeShell({super.key, this.showsNotifications = false});
+
+  // Whether the page behind the bell opens right away.
+  final bool showsNotifications;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -25,23 +36,36 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   static const _weekTab = 1;
   static const _allTab = 2;
+  static const _moreTab = 3;
 
   // Finds the add key again, because the page for a new task grows out of it.
   final _addKey = GlobalKey();
+  late final _tasks = context.read<TaskProvider>();
   late final AppLifecycleListener _lifecycle;
+  late final Timer _clock;
   int _tab = 0;
   DateTime _selectedDay = DateUtils.dateOnly(DateTime.now());
 
   @override
   void initState() {
     super.initState();
-    // By the time the app is opened again, "today" can be another day.
-    _lifecycle = AppLifecycleListener(onResume: () => setState(() {}));
+    // By the time the app is opened again, "today" can be another day. And while
+    // it is open, a reminder can come.
+    _lifecycle = AppLifecycleListener(onResume: _tasks.timePassed);
+    _clock = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => _tasks.timePassed(),
+    );
+    Phone.onReminderTap(_showNotifications);
+    if (widget.showsNotifications) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showNotifications());
+    }
   }
 
   @override
   void dispose() {
     _lifecycle.dispose();
+    _clock.cancel();
     super.dispose();
   }
 
@@ -50,10 +74,10 @@ class _HomeShellState extends State<HomeShell> {
   // Opens the page for a new task out of the add key. From the Week tab, the
   // new task starts on the day that is open there.
   Future<void> _addTask() async {
-    final key = _addKey.currentContext!.findRenderObject()! as RenderBox;
     final route = ExpandRoute<bool>(
-      from: key.localToGlobal(Offset.zero) & key.size,
+      from: ExpandRoute.placeOf(_addKey.currentContext!),
       radius: AddKey.radius,
+      fill: AppColors.keyGradient,
       page: AddTaskScreen(
         initialDate: _tab == _weekTab
             ? _selectedDay
@@ -62,7 +86,35 @@ class _HomeShellState extends State<HomeShell> {
     );
     Navigator.of(context).push(route);
     // The phone confirms a saved task at the moment the page lands in the key.
-    if (await route.completed == true) Haptics.success();
+    if (await route.completed != true) return;
+    Haptics.success();
+    await _askToNotify();
+  }
+
+  // The first time that there is something to remind you of, the phone asks if
+  // the app may do that. After a refusal, the page behind the bell has a key
+  // to turn the notifications on.
+  Future<void> _askToNotify() async {
+    final now = DateTime.now();
+    final isUseful = _tasks.pending.any(
+      (task) => task.remindAt?.isAfter(now) ?? false,
+    );
+    if (!isUseful || await Phone.read('asked') != null) return;
+    await Phone.write('asked', 'yes');
+    await Phone.turnOnNotifications(orOpenSettings: false);
+  }
+
+  // After a tap on a reminder of the phone. The page comes out of the corner
+  // with the bell, wherever you are in the app.
+  void _showNotifications() {
+    if (!mounted) return;
+    final media = MediaQuery.of(context);
+    final right = media.size.width - PageColumn.sideFor(media.size.width);
+    final top = media.padding.top + PageTitle.top;
+    NotificationsScreen.open(
+      context,
+      from: Offset(right - BellKey.size.width, top) & BellKey.size,
+    );
   }
 
   @override
@@ -80,7 +132,9 @@ class _HomeShellState extends State<HomeShell> {
         resizeToAvoidBottomInset: false,
         body: Backdrop(child: Builder(builder: _pages)),
         bottomNavigationBar: Builder(builder: _dock),
-        floatingActionButton: AddKey(key: _addKey, onTap: _addTask),
+        floatingActionButton: _tab == _moreTab
+            ? null
+            : AddKey(key: _addKey, onTap: _addTask),
         floatingActionButtonLocation: const AddKeyLocation(),
       ),
     );
@@ -100,8 +154,8 @@ class _HomeShellState extends State<HomeShell> {
             selectedDay: _selectedDay,
             onDaySelected: (day) => setState(() => _selectedDay = day),
           ),
-          // Not const, because it has to be built again on another day.
-          TaskListScreen(),
+          const TaskListScreen(),
+          const MoreScreen(),
         ],
       ),
     );

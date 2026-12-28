@@ -3,9 +3,9 @@
 //
 // To see the download button, let the app think that it is an older version:
 // flutter run --dart-define=APP_VERSION=1
-const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '12');
+const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '13');
 
-// The version in the tag of a release: 12 for v12, and also for v12.0.0.
+// The version in the tag of a release: 13 for v13, and also for v13.0.0.
 String versionIn(String tag) {
   final number = RegExp(r'\d+(\.\d+)*').stringMatch(tag);
   if (number == null) throw FormatException('There is no version in it', tag);

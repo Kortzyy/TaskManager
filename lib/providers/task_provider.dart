@@ -1,11 +1,29 @@
+import 'dart:convert';
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/task.dart';
+import '../utils/phone.dart';
 
 // TaskProvider extends ChangeNotifier to manage task data and notify the UI whenever the list changes.
 class TaskProvider extends ChangeNotifier {
-  final List<Task> _tasks = [];
-  int _nextId = 0;
+  TaskProvider([List<Task> tasks = const []])
+    : _tasks = [...tasks],
+      _nextId = tasks.fold(0, (next, task) => math.max(next, task.id + 1));
+
+  // The tasks that were kept on the phone the last time.
+  static Future<TaskProvider> load() async {
+    final provider = TaskProvider(_decode(await Phone.read(_name)));
+    provider._setReminders();
+    return provider;
+  }
+
+  // The name under which the phone keeps the tasks.
+  static const _name = 'tasks';
+
+  final List<Task> _tasks;
+  int _nextId;
 
   // Exposes the task list as read-only to the UI.
   List<Task> get tasks => List.unmodifiable(_tasks);
@@ -19,20 +37,27 @@ class TaskProvider extends ChangeNotifier {
   List<Task> onDay(DateTime day) =>
       _sorted((task) => DateUtils.isSameDay(task.date, day));
 
+  // The tasks that are due within a day, and the ones that are overdue.
+  List<Task> reminded(DateTime now) =>
+      _tasks.where((task) => !task.isDone && task.isReminded(now)).toList()
+        ..sort(Task.byReminder);
+
   List<Task> _sorted(bool Function(Task task) test) =>
       _tasks.where(test).toList()..sort(Task.byDeadline);
 
   // Adds a new task to the list and triggers a UI rebuild on all widgets that are listening via context.watch() or Consumer.
   void addTask(String title, {DateTime? date, TimeOfDay? time}) {
-    _tasks.add(Task(id: _nextId++, title: title, date: date, time: time));
-    notifyListeners();
+    final task = Task(id: _nextId++, title: title, date: date, time: time);
+    // There is nothing new about a task that you add on the day before.
+    _tasks.add(task.copyWith(isReminderSeen: task.isReminded(DateTime.now())));
+    _changed();
   }
 
   void setDone(int id, {required bool isDone}) {
     final index = _tasks.indexWhere((task) => task.id == id);
     if (index == -1) return;
     _tasks[index] = _tasks[index].copyWith(isDone: isDone);
-    notifyListeners();
+    _changed();
   }
 
   // Removes a task and returns the position it had, so the UI can offer an undo.
@@ -40,13 +65,63 @@ class TaskProvider extends ChangeNotifier {
     final index = _tasks.indexWhere((task) => task.id == id);
     if (index == -1) return index;
     _tasks.removeAt(index);
-    notifyListeners();
+    _changed();
     return index;
   }
 
   // Puts a deleted task back where it was.
   void restoreTask(int index, Task task) {
     _tasks.insert(index.clamp(0, _tasks.length), task);
+    _changed();
+  }
+
+  // Remembers that you have seen the reminders, and returns the ids of the
+  // tasks whose reminder was still new.
+  Set<int> seeReminders(DateTime now) {
+    final seen = <int>{};
+    for (final (i, task) in _tasks.indexed) {
+      if (task.isReminderSeen || !task.isReminded(now)) continue;
+      _tasks[i] = task.copyWith(isReminderSeen: true);
+      if (!task.isDone) seen.add(task.id);
+    }
+    if (seen.isNotEmpty) _changed();
+    return seen;
+  }
+
+  // Time changes the lists too: a reminder comes, or a task becomes overdue.
+  void timePassed() => notifyListeners();
+
+  void _changed() {
     notifyListeners();
+    Phone.write(_name, jsonEncode(_tasks));
+    _setReminders();
+  }
+
+  // The phone reminds you of these tasks, also when the app is closed. Once you
+  // have seen a task in the app, its notification goes away.
+  void _setReminders() => Phone.setReminders(
+    jsonEncode([
+      for (final task in _tasks)
+        if (!task.isDone && !task.isReminderSeen && task.date != null)
+          {
+            'id': task.id,
+            'title': task.title,
+            'remindAt': task.remindAt!.toIso8601String(),
+            'deadline': task.deadline!.toIso8601String(),
+            'hasTime': task.time != null,
+          },
+    ]),
+  );
+
+  static List<Task> _decode(String? text) {
+    if (text == null) return const [];
+    try {
+      if (jsonDecode(text) case final List<Object?> tasks) {
+        return tasks.map(Task.fromJson).nonNulls.toList();
+      }
+    } on FormatException {
+      // Not something that the app has written.
+    }
+    return const [];
   }
 }

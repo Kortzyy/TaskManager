@@ -102,6 +102,7 @@ class _TimeDialState extends State<TimeDial> {
 
   @override
   Widget build(BuildContext context) {
+    final track = context.surfaces.track;
     String label(int step) => _timeAt(step.clamp(0, _lastStep)).format(context);
 
     return Semantics(
@@ -117,7 +118,7 @@ class _TimeDialState extends State<TimeDial> {
       child: SizedBox(
         height: 92,
         child: Surface(
-          style: SurfaceStyle.track,
+          style: track,
           radius: 24,
           child: LayoutBuilder(
             builder: (context, constraints) => Stack(
@@ -128,6 +129,12 @@ class _TimeDialState extends State<TimeDial> {
                     duration: const Duration(milliseconds: 220),
                     builder: (context, lit, _) => CustomPaint(
                       painter: _ScalePainter(
+                        colors: context.colors,
+                        gap: Color.lerp(
+                          track.fill.colors.first,
+                          track.fill.colors.last,
+                          0.65,
+                        )!,
                         scroll: _scroll,
                         lit: lit,
                         hours24: MediaQuery.alwaysUse24HourFormatOf(context),
@@ -214,12 +221,18 @@ class _SnapToStep extends ScrollPhysics {
 
 class _ScalePainter extends CustomPainter {
   _ScalePainter({
+    required this.colors,
+    required this.gap,
     required this.scroll,
     required this.lit,
     required this.hours24,
     required this.scaler,
   }) : super(repaint: scroll);
 
+  final AppColors colors;
+
+  // The color around the needle.
+  final Color gap;
   final ScrollController scroll;
 
   // 1 when a time is set, and 0 when it isn't.
@@ -258,7 +271,7 @@ class _ScalePainter extends CustomPainter {
         Offset(x, bottom),
         Offset(x, bottom - height),
         mark
-          ..color = Colors.white.withValues(
+          ..color = colors.text.withValues(
             alpha: opacity * (isHour ? 0.85 : 0.5),
           ),
       );
@@ -293,7 +306,7 @@ class _ScalePainter extends CustomPainter {
           fontFamily: AppText.family,
           fontSize: 13,
           fontWeight: FontWeight.w600,
-          color: Colors.white.withValues(alpha: opacity * strength),
+          color: colors.text.withValues(alpha: opacity * strength),
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -319,16 +332,16 @@ class _ScalePainter extends CustomPainter {
           ..color = AppColors.primary.withValues(alpha: 0.9 * lit)
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
       )
-      ..drawRRect(needle.inflate(3), Paint()..color = const Color(0xFF10101C))
+      ..drawRRect(needle.inflate(3), Paint()..color = gap)
       ..drawRRect(
         needle,
-        Paint()
-          ..color = Color.lerp(AppColors.outline, AppColors.primaryLight, lit)!,
+        Paint()..color = Color.lerp(colors.outline, colors.mark, lit)!,
       );
   }
 
   @override
   bool shouldRepaint(_ScalePainter oldDelegate) =>
+      colors != oldDelegate.colors ||
       lit != oldDelegate.lit ||
       scroll != oldDelegate.scroll ||
       hours24 != oldDelegate.hours24 ||

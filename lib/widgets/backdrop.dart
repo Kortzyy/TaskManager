@@ -2,8 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
 
-// The background of every page: near-black navy with an indigo light in the
-// top-left corner. It stays in place while the page scrolls over it.
+// The background of every page, with a violet light in the top-left corner. It
+// stays in place while the page scrolls over it.
 class Backdrop extends StatelessWidget {
   const Backdrop({super.key, required this.child});
 
@@ -11,14 +11,15 @@ class Backdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: AppColors.background,
+      decoration: BoxDecoration(
+        color: colors.background,
         gradient: RadialGradient(
-          center: Alignment(-1.1, -1.1),
+          center: const Alignment(-1.1, -1.1),
           radius: 1.1,
-          colors: [AppColors.glow, AppColors.indigo, AppColors.background],
-          stops: [0, 0.3, 1],
+          colors: [colors.cornerGlow, colors.corner, colors.background],
+          stops: const [0, 0.3, 1],
         ),
       ),
       // Taps are drawn on the nearest Material, which has to be above this box.

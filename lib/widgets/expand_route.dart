@@ -7,16 +7,28 @@ import '../theme/app_theme.dart';
 // A page that grows out of the key that opens it, and shrinks back into it when
 // it closes.
 class ExpandRoute<T> extends PageRouteBuilder<T> {
-  ExpandRoute({required this.from, required this.radius, required Widget page})
-    : super(
-        transitionDuration: const Duration(milliseconds: 420),
-        reverseTransitionDuration: const Duration(milliseconds: 340),
-        pageBuilder: (_, _, _) => page,
-      );
+  ExpandRoute({
+    super.settings,
+    required this.from,
+    required this.radius,
+    required this.fill,
+    required Widget page,
+  }) : super(
+         transitionDuration: const Duration(milliseconds: 420),
+         reverseTransitionDuration: const Duration(milliseconds: 340),
+         pageBuilder: (_, _, _) => page,
+       );
 
-  // Where the key is on the screen, and how round its corners are.
+  // Where the key is on the screen, how round its corners are, and its color.
   final Rect from;
   final double radius;
+  final Gradient fill;
+
+  // Where a key is on the screen right now.
+  static Rect placeOf(BuildContext key) {
+    final box = key.findRenderObject()! as RenderBox;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
 
   @override
   Widget buildTransitions(
@@ -31,25 +43,29 @@ class ExpandRoute<T> extends PageRouteBuilder<T> {
     return LayoutBuilder(
       builder: (context, constraints) => AnimatedBuilder(
         animation: animation,
-        builder: (context, child) =>
-            _grow(constraints.biggest, animation.value, child!),
+        builder: (context, child) => _grow(
+          constraints.biggest,
+          context.colors.background,
+          animation.value,
+          child!,
+        ),
         child: child,
       ),
     );
   }
 
-  Widget _grow(Size screen, double time, Widget child) {
+  Widget _grow(Size screen, Color background, double time, Widget child) {
     final size = Curves.easeInOutCubicEmphasized.transform(time);
     final box = Rect.lerp(from, Offset.zero & screen, size)!;
-    // The violet of the key clears first, and then the page appears.
-    final violet = 1 - Curves.easeOut.transform((time / 0.4).clamp(0.0, 1.0));
+    // The color of the key clears first, and then the page appears.
+    final key = 1 - Curves.easeOut.transform((time / 0.4).clamp(0.0, 1.0));
     final page = Curves.easeIn.transform(((time - 0.2) / 0.4).clamp(0.0, 1.0));
 
     return Stack(
       children: [
         IgnorePointer(
           child: ColoredBox(
-            color: AppColors.background.withValues(alpha: 0.7 * size),
+            color: background.withValues(alpha: 0.7 * size),
             child: const SizedBox.expand(),
           ),
         ),
@@ -60,7 +76,7 @@ class ExpandRoute<T> extends PageRouteBuilder<T> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                const ColoredBox(color: AppColors.background),
+                ColoredBox(color: background),
                 // The page keeps its full size, so its text never reflows.
                 OverflowBox(
                   alignment: Alignment.topCenter,
@@ -70,14 +86,12 @@ class ExpandRoute<T> extends PageRouteBuilder<T> {
                   maxHeight: screen.height,
                   child: Opacity(opacity: page, child: child),
                 ),
-                if (violet > 0)
+                if (key > 0)
                   IgnorePointer(
                     child: Opacity(
-                      opacity: violet,
-                      child: const DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: AppColors.keyGradient,
-                        ),
+                      opacity: key,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(gradient: fill),
                       ),
                     ),
                   ),

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The same navy as AppColors.background in lib/theme/app_theme.dart. -->
+    <!-- The same navy as AppColors.background in lib/theme/app_colors.dart. -->
     <color name="app_background">#0F0F1A</color>
+    <!-- The same violet as AppColors.primary, for the reminders. -->
+    <color name="app_violet">#6C63FF</color>
 </resources>

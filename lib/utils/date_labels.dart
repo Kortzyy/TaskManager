@@ -50,6 +50,13 @@ String dueLabel(BuildContext context, Task task, DateTime now) {
   return 'Was due ${label.replaceFirst('Today', 'today').replaceFirst('Yesterday', 'yesterday')}';
 }
 
+// "Due tomorrow at 9:00 AM", or "Was due yesterday".
+String reminderLabel(BuildContext context, Task task, DateTime now) {
+  final label = dueLabel(context, task, now);
+  if (task.isOverdue(now)) return label;
+  return 'Due ${label.replaceFirst('Today', 'today').replaceFirst('Tomorrow', 'tomorrow')}';
+}
+
 DateTime addDays(DateTime date, int days) =>
     DateTime(date.year, date.month, date.day + days);
 

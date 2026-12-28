@@ -46,6 +46,10 @@ class PageTitle extends StatelessWidget {
   const PageTitle(this.text, {super.key, this.heroTag, this.trailing});
 
   static const size = 46.0;
+  static const height = 56.0;
+
+  // The space above it, below the status bar of the phone.
+  static const top = 20.0;
 
   final String text;
   final Object? heroTag;
@@ -53,9 +57,9 @@ class PageTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final title = Text(text, maxLines: 1, style: AppText.display(size));
+    final title = Text(text, maxLines: 1, style: context.text.display(size));
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 56),
+      constraints: const BoxConstraints(minHeight: height),
       child: Row(
         children: [
           Expanded(

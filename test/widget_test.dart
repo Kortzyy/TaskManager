@@ -10,15 +10,75 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:task_manager/main.dart';
 import 'package:task_manager/models/task.dart';
+import 'package:task_manager/providers/settings_provider.dart';
 import 'package:task_manager/providers/task_provider.dart';
 import 'package:task_manager/utils/app_version.dart';
-import 'package:task_manager/utils/browser.dart';
 import 'package:task_manager/utils/date_labels.dart';
+import 'package:task_manager/utils/phone.dart';
 import 'package:task_manager/widgets/app_logo.dart';
 import 'package:task_manager/widgets/dock.dart';
 import 'package:task_manager/widgets/key_button.dart';
 import 'package:task_manager/widgets/surface.dart';
 import 'package:task_manager/widgets/time_dial.dart';
+
+// Does what MainActivity.kt does on a real phone.
+class FakePhone {
+  FakePhone(this._tester) {
+    _messenger.setMockMethodCallHandler(Phone.channel, _answer);
+    addTearDown(() => _messenger.setMockMethodCallHandler(Phone.channel, null));
+  }
+
+  final WidgetTester _tester;
+  final texts = <String, String>{};
+  final openedLinks = <String>[];
+
+  // One item for every question, and whether the settings may open instead.
+  final questions = <bool>[];
+  bool hasBrowser = true;
+  bool canNotify = true;
+  String _reminders = '[]';
+
+  TestDefaultBinaryMessenger get _messenger =>
+      _tester.binding.defaultBinaryMessenger;
+
+  // The titles of the tasks that it is going to remind you of.
+  List<Object?> get reminders => [
+    for (final task in jsonDecode(_reminders) as List) (task as Map)['title'],
+  ];
+
+  Future<Object?> _answer(MethodCall call) async {
+    switch (call.method) {
+      case 'openLink':
+        if (hasBrowser) openedLinks.add(call.arguments as String);
+        return hasBrowser;
+      case 'read':
+        return texts[call.arguments];
+      case 'write':
+        final {'name': String name, 'text': String text} =
+            call.arguments as Map;
+        texts[name] = text;
+      case 'setReminders':
+        _reminders = call.arguments as String;
+      case 'canNotify':
+        return canNotify;
+      case 'turnOnNotifications':
+        questions.add(call.arguments as bool);
+      default:
+        throw MissingPluginException(call.method);
+    }
+    return null;
+  }
+
+  // A tap on a reminder while the app is running.
+  Future<void> tapReminder() async {
+    await _messenger.handlePlatformMessage(
+      Phone.channel.name,
+      Phone.channel.codec.encodeMethodCall(const MethodCall('reminderTapped')),
+      null,
+    );
+    await _tester.pumpAndSettle();
+  }
+}
 
 void main() {
   // Without the app's own fonts, tests draw every letter as a wide square, and
@@ -42,9 +102,12 @@ void main() {
     }
   });
 
-  // Starts the app at phone size and goes past the welcome page.
-  Future<TaskProvider> openApp(
+  // Shows the app at phone size, as it is right after it has started.
+  Future<TaskProvider> startApp(
     WidgetTester tester, {
+    List<Task> tasks = const [],
+    bool isLight = false,
+    bool byReminder = false,
     Size size = const Size(390, 844),
     double textScale = 1,
     bool animations = false,
@@ -57,9 +120,37 @@ void main() {
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearAllTestValues);
 
-    final provider = TaskProvider();
+    final provider = TaskProvider(tasks);
     await tester.pumpWidget(
-      ChangeNotifierProvider.value(value: provider, child: const MyApp()),
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => provider),
+          ChangeNotifierProvider(
+            create: (_) => SettingsProvider(isLight: isLight),
+          ),
+        ],
+        child: MyApp(wasOpenedByReminder: byReminder),
+      ),
+    );
+    // The line on the welcome page keeps moving, so this can't wait for the end.
+    await tester.pump(const Duration(seconds: 1));
+    return provider;
+  }
+
+  // Starts the app and goes past the welcome page.
+  Future<TaskProvider> openApp(
+    WidgetTester tester, {
+    List<Task> tasks = const [],
+    Size size = const Size(390, 844),
+    double textScale = 1,
+    bool animations = false,
+  }) async {
+    final provider = await startApp(
+      tester,
+      tasks: tasks,
+      size: size,
+      textScale: textScale,
+      animations: animations,
     );
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Start today'));
@@ -138,39 +229,13 @@ void main() {
     WidgetTester tester,
     MockClientHandler answer,
   ) async {
-    final key = find.text('Check for updates', skipOffstage: false);
-    await tester.ensureVisible(key);
+    await tapWithAnswer(tester, find.text('Check for updates'), answer);
     await tester.pumpAndSettle();
-    await tapWithAnswer(tester, key, answer);
-    await tester.pumpAndSettle();
-  }
-
-  // Every link that the app opened. Without [hasBrowser] it can't open any.
-  List<String> recordLinks(WidgetTester tester, {bool hasBrowser = true}) {
-    final opened = <String>[];
-    final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(Browser.channel, (call) async {
-      if (hasBrowser) opened.add('${call.arguments}');
-      return hasBrowser;
-    });
-    addTearDown(
-      () => messenger.setMockMethodCallHandler(Browser.channel, null),
-    );
-    return opened;
   }
 
   testWidgets('dragging across "Someday" opens the app', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    await startApp(tester, animations: true);
     final felt = recordHaptics(tester);
-    await tester.pumpWidget(
-      ChangeNotifierProvider(
-        create: (_) => TaskProvider(),
-        child: const MyApp(),
-      ),
-    );
-    await tester.pump(const Duration(seconds: 1));
     expect(find.byType(AppLogo), findsOneWidget);
     expect(find.text('ToDos'), findsOneWidget);
     // The button stands halfway between the words and the edge of the screen.
@@ -374,7 +439,7 @@ void main() {
     // Back to this week, where the task is no longer shown.
     await openTab(tester, 'Today');
     await openTab(tester, 'Week');
-    await tester.tap(find.text('Back to today'));
+    await tester.tap(find.byTooltip('Back to today'));
     await tester.pumpAndSettle();
     expect(find.text('This week'), findsOneWidget);
     expect(find.text('Dentist'), findsNothing);
@@ -456,12 +521,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getRect(find.text(last)).bottom, lessThan(key.top));
     }
-    final update = find.ancestor(
-      of: find.text('Check for updates'),
-      matching: find.byType(KeyButton),
-    );
-    expect(tester.getRect(update).bottom, lessThan(key.top));
-
     await tester.tap(find.byTooltip('Delete "Task 12"'));
     await tester.pumpAndSettle();
     expect(tester.getRect(find.text('Undo')).bottom, lessThan(key.top));
@@ -541,6 +600,7 @@ void main() {
     ('desktop window', const Size(1280, 800), 1.0),
   ]) {
     testWidgets('every screen fits on a $name', (tester) async {
+      FakePhone(tester).canNotify = false;
       final provider = await openApp(tester, size: size, textScale: scale);
       final today = DateUtils.dateOnly(DateTime.now());
       provider
@@ -556,9 +616,18 @@ void main() {
         );
       await tester.pumpAndSettle();
       await openTab(tester, 'All');
+      await openTab(tester, 'More');
+      final update = find.text('Check for updates', skipOffstage: false);
+      await tester.ensureVisible(update);
+      await tester.pumpAndSettle();
       await checkForUpdates(tester, (_) async => release('v99'));
       expect(find.text('Download version 99'), findsOneWidget);
       await openTab(tester, 'Week');
+      await tester.tap(find.byTooltip('Notifications'));
+      await tester.pumpAndSettle();
+      expect(find.text('Notifications are off'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
       // Other weeks can have a longer title and more buttons.
       for (var i = 0; i < 6; i++) {
         await tester.tap(find.byTooltip('Next week'));
@@ -572,10 +641,10 @@ void main() {
   }
 
   testWidgets('a newer version can be downloaded', (tester) async {
+    final phone = FakePhone(tester);
     await openApp(tester, animations: true);
-    final links = recordLinks(tester);
     final felt = recordHaptics(tester);
-    await openTab(tester, 'All');
+    await openTab(tester, 'More');
     expect(find.text('Version $appVersion'), findsOneWidget);
 
     late Uri asked;
@@ -589,11 +658,11 @@ void main() {
     );
     expect(find.text('Check for updates'), findsNothing);
     expect(felt.last, 'successNotification');
-    expect(links, isEmpty);
+    expect(phone.openedLinks, isEmpty);
 
     await tester.tap(find.text('Download version 99'));
     await tester.pumpAndSettle();
-    expect(links, ['$releases/download/v99/app-release.apk']);
+    expect(phone.openedLinks, ['$releases/download/v99/app-release.apk']);
     expect(
       find.text('Open the downloaded file to install it.'),
       findsOneWidget,
@@ -602,7 +671,7 @@ void main() {
 
   testWidgets('says so when the app is up to date', (tester) async {
     await openApp(tester);
-    await openTab(tester, 'All');
+    await openTab(tester, 'More');
     for (final answer in [
       release('v$appVersion'),
       release('v1'),
@@ -618,12 +687,12 @@ void main() {
   testWidgets('without internet, checking can be tried again', (tester) async {
     await openApp(tester);
     final felt = recordHaptics(tester);
-    await openTab(tester, 'All');
+    await openTab(tester, 'More');
     await checkForUpdates(
       tester,
       (_) async => throw const SocketException('No route'),
     );
-    expect(find.text("Couldn't connect. Check your internet."), findsOneWidget);
+    expect(find.text('Check your internet and try again.'), findsOneWidget);
     expect(felt.last, 'errorNotification');
 
     // The second try gets no answer at all, and one more tap doesn't ask again.
@@ -634,12 +703,12 @@ void main() {
     }
 
     await checkForUpdates(tester, neverAnswer);
-    expect(find.text("Couldn't connect. Check your internet."), findsNothing);
+    expect(find.text('Check your internet and try again.'), findsNothing);
     await tapWithAnswer(tester, find.text('Checking…'), neverAnswer);
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpAndSettle();
     expect(asked, 1);
-    expect(find.text("Couldn't connect. Check your internet."), findsOneWidget);
+    expect(find.text('Check your internet and try again.'), findsOneWidget);
 
     await checkForUpdates(tester, (_) async => release('v99'));
     expect(find.text('Download version 99'), findsOneWidget);
@@ -655,22 +724,22 @@ void main() {
       release('no-number'),
     ]) {
       await tester.pumpWidget(const SizedBox());
+      final phone = FakePhone(tester);
       await openApp(tester);
-      final links = recordLinks(tester);
-      await openTab(tester, 'All');
+      await openTab(tester, 'More');
       await checkForUpdates(tester, (_) async => answer);
       expect(find.text("Couldn't check right now."), findsOneWidget);
       await tester.tap(find.text('Open the download page'));
       await tester.pumpAndSettle();
-      expect(links, ['$releases/latest'], reason: answer.body);
+      expect(phone.openedLinks, ['$releases/latest'], reason: answer.body);
       // After that, the app can ask again.
       expect(find.text('Check for updates'), findsOneWidget);
     }
   });
 
   testWidgets('copies the link on a phone without a browser', (tester) async {
+    FakePhone(tester).hasBrowser = false;
     await openApp(tester);
-    recordLinks(tester, hasBrowser: false);
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
@@ -681,13 +750,199 @@ void main() {
         return null;
       },
     );
-    await openTab(tester, 'All');
+    await openTab(tester, 'More');
     // Without exactly one APK, the page of the release shows what there is.
     await checkForUpdates(tester, (_) async => release('v99', files: const []));
     await tester.tap(find.text('Download version 99'));
     await tester.pumpAndSettle();
     expect(copied, '$releases/tag/v99');
     expect(find.text('Link copied. Paste it in your browser.'), findsOneWidget);
+  });
+
+  testWidgets('the light mode is kept on the phone', (tester) async {
+    final phone = FakePhone(tester);
+    await openApp(tester, animations: true);
+    Brightness page() => Theme.of(tester.element(find.byType(Dock))).brightness;
+    expect(page(), Brightness.dark);
+    expect((await SettingsProvider.load()).isLight, isFalse);
+
+    await openTab(tester, 'More');
+    // There is nothing to add here.
+    expect(find.byTooltip('Add task'), findsNothing);
+    final light = find.bySemanticsLabel('Light mode');
+    expect(tester.getSemantics(light), isSemantics(isToggled: false));
+    await tester.tap(light);
+    await tester.pumpAndSettle();
+    expect(tester.getSemantics(light), isSemantics(isToggled: true));
+    expect(page(), Brightness.light);
+    // The icons of the phone in the status bar stay readable.
+    expect(SystemChrome.latestStyle?.statusBarIconBrightness, Brightness.dark);
+    expect((await SettingsProvider.load()).isLight, isTrue);
+
+    await tester.tap(light);
+    await tester.pumpAndSettle();
+    expect(page(), Brightness.dark);
+    expect(phone.texts['look'], 'dark');
+  });
+
+  final today = DateUtils.dateOnly(DateTime.now());
+  const midnight = TimeOfDay(hour: 0, minute: 0);
+
+  // The reminder of the first task has come at midnight, whatever time it is
+  // now. The other reminders are still to come.
+  final dueTomorrow = Task(
+    id: 7,
+    title: 'Due tomorrow',
+    date: addDays(today, 1),
+    time: midnight,
+  );
+  final dueLater = Task(id: 8, title: 'Due later', date: addDays(today, 5));
+
+  testWidgets('the bell shows what is due within a day', (tester) async {
+    final phone = FakePhone(tester);
+    final provider = await openApp(tester, tasks: [dueLater, dueTomorrow]);
+    // A task that you add on the day before is on the page, but isn't new.
+    provider.addTask('Just added', date: today);
+    await tester.pumpAndSettle();
+    expect(phone.reminders, ['Due later', 'Due tomorrow']);
+
+    for (final tab in ['Today', 'Week', 'All', 'More']) {
+      await openTab(tester, tab);
+      expect(find.bySemanticsLabel('Notifications, 1 new'), findsOneWidget);
+    }
+    await tester.tap(find.byTooltip('Notifications'));
+    await tester.pumpAndSettle();
+    expect(find.text('Due tomorrow at 12:00 AM'), findsOneWidget);
+    expect(find.text('Due today'), findsOneWidget);
+    expect(find.text('Due later'), findsNothing);
+    expect(find.bySemanticsLabel(RegExp('^New')), findsOneWidget);
+    expect(find.text('Notifications are off'), findsNothing);
+    // The phone takes its notification away.
+    expect(phone.reminders, ['Due later']);
+
+    await tester.tap(find.bySemanticsLabel('Mark "Due tomorrow" as done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Due tomorrow at 12:00 AM'), findsNothing);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Due tomorrow at 12:00 AM'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Notifications'), findsOneWidget);
+    await tester.tap(find.byTooltip('Notifications'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel(RegExp('^New')), findsNothing);
+  });
+
+  testWidgets('a tap on a reminder opens the notifications', (tester) async {
+    final phone = FakePhone(tester);
+    await startApp(tester, tasks: [dueTomorrow], byReminder: true);
+    await tester.pumpAndSettle();
+    expect(find.text('Someday', skipOffstage: false), findsNothing);
+    expect(find.text('Due tomorrow at 12:00 AM'), findsOneWidget);
+
+    // One more tap doesn't open them twice.
+    await phone.tapReminder();
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('Today').last, findsOneWidget);
+    expect(find.text('Due tomorrow at 12:00 AM'), findsNothing);
+
+    // They also open on top of another page.
+    await tester.tap(find.byTooltip('Add task'));
+    await tester.pumpAndSettle();
+    await phone.tapReminder();
+    expect(find.text('Due tomorrow at 12:00 AM'), findsOneWidget);
+  });
+
+  testWidgets('asks for notifications when there is something to remind of', (
+    tester,
+  ) async {
+    final phone = FakePhone(tester)..canNotify = false;
+    await openApp(tester);
+    await addTask(tester, 'Without a date');
+    expect(phone.questions, isEmpty);
+
+    await openTab(tester, 'Week');
+    await tester.tap(find.byTooltip('Next week'));
+    await tester.pumpAndSettle();
+    await addTask(tester, 'Next week');
+    await addTask(tester, 'Next week too');
+    expect(phone.questions, [false]);
+    expect(phone.reminders, ['Next week', 'Next week too']);
+
+    // The page behind the bell can ask again, or open the settings.
+    await tester.tap(find.byTooltip('Notifications'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Turn on'));
+    expect(phone.questions, [false, true]);
+    phone.canNotify = true;
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Notifications are off'), findsNothing);
+  });
+
+  testWidgets('the tasks are still there when the app starts again', (
+    tester,
+  ) async {
+    final phone = FakePhone(tester);
+    final first = await TaskProvider.load();
+    expect(first.tasks, isEmpty);
+    first
+      ..addTask('Mag-aral 📚', date: addDays(today, 3), time: midnight)
+      ..addTask('No date')
+      ..addTask('Finished', date: today)
+      ..setDone(2, isDone: true);
+    first.dispose();
+    final saved = phone.texts['tasks'];
+
+    final second = await TaskProvider.load();
+    expect(phone.reminders, ['Mag-aral 📚']);
+    final [task, noDate, finished] = second.tasks;
+    expect(task.title, 'Mag-aral 📚');
+    expect(task.deadline, addDays(today, 3));
+    expect(task.isReminderSeen, isFalse);
+    expect((noDate.date, noDate.isDone), (null, false));
+    expect((finished.date, finished.isDone), (today, true));
+    expect(finished.isReminderSeen, isTrue);
+
+    // A new task gets a number of its own.
+    second.addTask('One more');
+    expect(second.tasks.map((task) => task.id), [0, 1, 2, 3]);
+    second.dispose();
+
+    for (final (text, count) in [
+      (saved!.replaceFirst('"id":0', '"id":"?"'), 2),
+      ('{}', 0),
+      ('[1, null]', 0),
+      ('', 0),
+    ]) {
+      phone.texts['tasks'] = text;
+      final provider = await TaskProvider.load();
+      expect(provider.tasks, hasLength(count), reason: text);
+      provider.dispose();
+    }
+  });
+
+  test('a reminder comes one day before the task is due', () {
+    DateTime? remindAt(DateTime? date, [TimeOfDay? time]) =>
+        Task(id: 0, title: '', date: date, time: time).remindAt;
+
+    const evening = TimeOfDay(hour: 18, minute: 30);
+    expect(
+      remindAt(DateTime(2026, 12, 31), evening),
+      DateTime(2026, 12, 30, 18, 30),
+    );
+    // Without a time, it comes in the morning.
+    expect(remindAt(DateTime(2027, 1, 1)), DateTime(2026, 12, 31, 9));
+    expect(remindAt(null), isNull);
+
+    final task = Task(id: 0, title: '', date: DateTime(2026, 12, 31));
+    expect(task.isReminded(DateTime(2026, 12, 30, 8, 59)), isFalse);
+    expect(task.isReminded(DateTime(2026, 12, 30, 9)), isTrue);
   });
 
   test('the version in the app is the version in pubspec.yaml', () {

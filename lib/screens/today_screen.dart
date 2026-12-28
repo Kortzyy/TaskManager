@@ -5,6 +5,7 @@ import '../models/task.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/date_labels.dart';
+import '../widgets/bell_key.dart';
 import '../widgets/page_column.dart';
 import '../widgets/spring.dart';
 import '../widgets/task_pile.dart';
@@ -35,9 +36,19 @@ class TodayScreen extends StatelessWidget {
           child: PageTitle(
             'Today',
             heroTag: titleHero,
-            trailing: Text(
-              '${shortWeekday(now)}, ${shortDate(now, now)}',
-              style: AppText.caption.copyWith(fontSize: 16),
+            trailing: Row(
+              children: [
+                Text(
+                  '${shortWeekday(now)}, ${shortDate(now, now)}',
+                  // Even with large text, the title stays larger than the date.
+                  textScaler: MediaQuery.textScalerOf(
+                    context,
+                  ).clamp(maxScaleFactor: 1.2),
+                  style: context.text.caption.copyWith(fontSize: 16),
+                ),
+                const SizedBox(width: 14),
+                const BellKey(),
+              ],
             ),
           ),
         ),
@@ -78,14 +89,14 @@ class _Progress extends StatelessWidget {
               duration: const Duration(milliseconds: 600),
               builder: (context, part) => CustomPaint(
                 size: const Size.fromHeight(6),
-                painter: _ProgressPainter(part.clamp(0.0, 1.0)),
+                painter: _ProgressPainter(part.clamp(0.0, 1.0), context.colors),
               ),
             ),
           ),
           const SizedBox(width: 20),
           Text(
             total == 0 ? 'Nothing due today' : '$done of $total done',
-            style: AppText.caption,
+            style: context.text.caption,
           ),
         ],
       ),
@@ -94,9 +105,10 @@ class _Progress extends StatelessWidget {
 }
 
 class _ProgressPainter extends CustomPainter {
-  const _ProgressPainter(this.part);
+  const _ProgressPainter(this.part, this.colors);
 
   final double part;
+  final AppColors colors;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -104,7 +116,7 @@ class _ProgressPainter extends CustomPainter {
     final track = Offset.zero & size;
     canvas.drawRRect(
       RRect.fromRectAndRadius(track, radius),
-      Paint()..color = Colors.white.withValues(alpha: 0.12),
+      Paint()..color = colors.text.withValues(alpha: 0.12),
     );
     if (part == 0) return;
     canvas.drawRRect(
@@ -113,12 +125,13 @@ class _ProgressPainter extends CustomPainter {
         radius,
       ),
       Paint()
-        ..shader = const LinearGradient(
-          colors: [AppColors.primary, AppColors.primaryLight],
+        ..shader = LinearGradient(
+          colors: [AppColors.primary, colors.mark],
         ).createShader(track),
     );
   }
 
   @override
-  bool shouldRepaint(_ProgressPainter oldDelegate) => part != oldDelegate.part;
+  bool shouldRepaint(_ProgressPainter oldDelegate) =>
+      part != oldDelegate.part || colors != oldDelegate.colors;
 }

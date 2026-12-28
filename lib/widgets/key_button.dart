@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/app_theme.dart';
 import '../utils/haptics.dart';
 import 'surface.dart';
 
@@ -10,7 +11,7 @@ class KeyButton extends StatefulWidget {
     super.key,
     required this.onTap,
     required this.child,
-    this.style = SurfaceStyle.key,
+    this.style,
     this.radius = 18,
     this.selected,
     this.tooltip,
@@ -22,7 +23,7 @@ class KeyButton extends StatefulWidget {
 
   final VoidCallback onTap;
   final Widget child;
-  final SurfaceStyle style;
+  final SurfaceStyle? style;
   final double radius;
   final bool? selected;
 
@@ -75,7 +76,7 @@ class _KeyButtonState extends State<KeyButton>
           child: Transform.scale(
             scale: 1 - 0.02 * down,
             child: Surface(
-              style: widget.style,
+              style: widget.style ?? context.surfaces.key,
               radius: widget.radius,
               depth: KeyButton.depth * (1 - down),
               child: child,

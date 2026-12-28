@@ -41,7 +41,7 @@ class TaskCheck extends StatelessWidget {
           child: Center(
             child: CustomPaint(
               size: const Size.square(_size),
-              painter: _CheckPainter(strike.line),
+              painter: _CheckPainter(strike.line, context.colors),
             ),
           ),
         ),
@@ -51,9 +51,10 @@ class TaskCheck extends StatelessWidget {
 }
 
 class _CheckPainter extends CustomPainter {
-  _CheckPainter(this.line) : super(repaint: line);
+  _CheckPainter(this.line, this.colors) : super(repaint: line);
 
   final Animation<double> line;
+  final AppColors colors;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -66,14 +67,14 @@ class _CheckPainter extends CustomPainter {
       ..strokeWidth = 2
       ..strokeCap = StrokeCap.round;
 
-    canvas.drawOval(ring, stroke..color = AppColors.outline);
+    canvas.drawOval(ring, stroke..color = colors.outline);
     if (progress == 0) return;
     canvas.drawArc(
       ring,
       -math.pi / 2,
       math.pi * 2 * progress,
       false,
-      stroke..color = AppColors.primaryLight,
+      stroke..color = colors.mark,
     );
 
     // Near the end the circle fills up and gets its check mark.
@@ -94,7 +95,7 @@ class _CheckPainter extends CustomPainter {
           ..lineTo(-1.7, 4.3)
           ..lineTo(5.7, -3.9),
         stroke
-          ..color = Colors.white
+          ..color = AppColors.onPrimary
           ..strokeWidth = 2.6
           ..strokeJoin = StrokeJoin.round,
       )
@@ -102,5 +103,6 @@ class _CheckPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CheckPainter oldDelegate) => line != oldDelegate.line;
+  bool shouldRepaint(_CheckPainter oldDelegate) =>
+      line != oldDelegate.line || colors != oldDelegate.colors;
 }

@@ -217,23 +217,26 @@ class _TaskPileState extends State<TaskPile>
 
 // The sizes that depend on the width of the pile and on the text size setting.
 class _PileLayout {
-  const _PileLayout(this.width, this.scaler, this.edge);
+  const _PileLayout(this.width, this.scaler, this.text, this.edge);
 
   factory _PileLayout.of(BuildContext context, double width) {
     // The type is large already, so it follows the text size setting only up
     // to a point.
     final scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3);
+    final text = context.text;
     double lineOf(TextStyle style) =>
         scaler.scale(style.fontSize!) * style.height!;
     return _PileLayout(
       width,
       scaler,
-      lineOf(AppText.title) + 2 + lineOf(AppText.caption) + 28,
+      text,
+      lineOf(text.title) + 2 + lineOf(text.caption) + 28,
     );
   }
 
   final double width;
   final TextScaler scaler;
+  final AppText text;
 
   // How much of a card is visible below the one in front of it.
   final double edge;
@@ -242,6 +245,7 @@ class _PileLayout {
     title,
     width: width - AppGrid.cardPadding * 2 - 2,
     scaler: scaler,
+    text: text,
   );
 }
 
@@ -254,12 +258,13 @@ class _Face {
     String title, {
     required double width,
     required TextScaler scaler,
+    required AppText text,
   }) {
     late TextStyle style;
     late int maxLines;
     late double textHeight;
     for (final (size, lines) in const [(52.0, 2), (44.0, 3), (34.0, 4)]) {
-      style = AppText.display(size);
+      style = text.display(size);
       maxLines = lines;
       final painter = TextPainter(
         text: TextSpan(text: title, style: style),
@@ -275,7 +280,7 @@ class _Face {
       if (fits) break;
     }
     final captionHeight =
-        scaler.scale(AppText.accent.fontSize!) * AppText.accent.height!;
+        scaler.scale(text.accent.fontSize!) * text.accent.height!;
     return _Face(
       style,
       maxLines,
@@ -404,28 +409,18 @@ class _PileCardState extends State<_PileCard>
   Widget _surface() {
     final front = widget.front;
     final back = widget.back;
+    final surfaces = context.surfaces;
     return TweenAnimationBuilder<double>(
       tween: Tween(end: widget.cardsInFront.toDouble()),
       duration: const Duration(milliseconds: 260),
       curve: Curves.easeOut,
       builder: (context, depth, _) {
         final inFront = (1 - depth).clamp(0.0, 1.0);
-        final style = depth <= 1
-            ? SurfaceStyle.lerp(
-                SurfaceStyle.front,
-                SurfaceStyle.behind(1),
-                depth,
-              )
-            : SurfaceStyle.lerp(
-                SurfaceStyle.behind(depth.floor()),
-                SurfaceStyle.behind(depth.ceil()),
-                depth - depth.floor(),
-              );
         // One side fades out before the other fades in.
         final frontOpacity = ((inFront - 0.4) / 0.6).clamp(0.0, 1.0);
         final backOpacity = (1 - inFront / 0.4).clamp(0.0, 1.0);
         return Surface(
-          style: style,
+          style: surfaces.cardBehind(depth),
           radius: _PileCard.radius,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(_PileCard.radius),
@@ -489,7 +484,7 @@ class _LeavingCard extends StatelessWidget {
               );
             },
             child: Surface(
-              style: SurfaceStyle.front,
+              style: context.surfaces.front,
               radius: _PileCard.radius,
               child: child,
             ),
@@ -528,15 +523,19 @@ class _TaskFace extends StatelessWidget {
           textScaler: face.scaler,
           lead: lead,
           showMarker: true,
-          gapColor: const Color(0xFF29276A),
+          gapColor: context.colors.frontCard,
         ),
         note: 'Drag across to finish',
         action: KeyButton(
           onTap: toggle,
-          style: SurfaceStyle.violetKey,
+          style: AppSurfaces.violetKey,
           radius: 20,
           tooltip: 'Mark as done',
-          child: const Icon(Icons.check_rounded, size: 32),
+          child: const Icon(
+            Icons.check_rounded,
+            size: 32,
+            color: AppColors.onPrimary,
+          ),
         ),
       ),
     );
@@ -569,10 +568,14 @@ class _EmptyFace extends StatelessWidget {
     note: note,
     action: KeyButton(
       onTap: onAdd,
-      style: SurfaceStyle.violetKey,
+      style: AppSurfaces.violetKey,
       radius: 20,
       tooltip: 'Add a task',
-      child: const Icon(Icons.add_rounded, size: 32),
+      child: const Icon(
+        Icons.add_rounded,
+        size: 32,
+        color: AppColors.onPrimary,
+      ),
     ),
   );
 }
@@ -615,9 +618,9 @@ class _FaceLayout extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textScaler: face.scaler,
-              style: isOverdue
-                  ? AppText.accent.copyWith(color: AppColors.dangerText)
-                  : AppText.accent,
+              style: context.text.accent.copyWith(
+                color: isOverdue ? context.colors.dangerText : null,
+              ),
             ),
             const SizedBox(height: _Face._aboveTitle),
             title,
@@ -630,7 +633,7 @@ class _FaceLayout extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     textScaler: face.scaler,
-                    style: AppText.caption,
+                    style: context.text.caption,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -681,7 +684,7 @@ class _TaskEdge extends StatelessWidget {
                         StrikeText(
                           task.title,
                           strike: strike,
-                          style: AppText.title,
+                          style: context.text.title,
                           maxLines: 1,
                         ),
                         const SizedBox(height: 2),
@@ -689,11 +692,11 @@ class _TaskEdge extends StatelessWidget {
                           dueLabel(context, task, now),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: task.isOverdue(now)
-                              ? AppText.caption.copyWith(
-                                  color: AppColors.dangerText,
-                                )
-                              : AppText.caption,
+                          style: context.text.caption.copyWith(
+                            color: task.isOverdue(now)
+                                ? context.colors.dangerText
+                                : null,
+                          ),
                         ),
                       ],
                     ),
@@ -750,12 +753,14 @@ class _MoreEdge extends StatelessWidget {
                   textScaler: MediaQuery.textScalerOf(
                     context,
                   ).clamp(maxScaleFactor: 1.3),
-                  style: AppText.title.copyWith(color: AppColors.accentText),
+                  style: context.text.title.copyWith(
+                    color: context.colors.accentText,
+                  ),
                 ),
               ),
-              const Icon(
+              Icon(
                 Icons.arrow_forward_rounded,
-                color: AppColors.accentText,
+                color: context.colors.accentText,
               ),
             ],
           ),

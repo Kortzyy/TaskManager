@@ -5,8 +5,8 @@ import '../models/task.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/date_labels.dart';
-import '../widgets/about_app.dart';
 import '../widgets/animated_rows.dart';
+import '../widgets/bell_key.dart';
 import '../widgets/page_column.dart';
 import '../widgets/slide_in.dart';
 import '../widgets/sliding_keys.dart';
@@ -38,76 +38,57 @@ class _TaskListScreenState extends State<TaskListScreen> {
         if ((group == TaskGroup.done) == _showsDone) group,
     ];
     final isEmpty = _showsDone ? done == 0 : pending == 0;
-    final safe = MediaQuery.paddingOf(context);
 
-    return CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(
+    return ListView(
+      padding:
+          MediaQuery.paddingOf(context) +
+          const EdgeInsets.only(top: 20, bottom: 24),
+      children: [
+        const PageColumn(child: PageTitle('All tasks', trailing: BellKey())),
+        const SizedBox(height: 8),
+        PageColumn(
+          child: _Switch(
+            labels: const ['To do', 'Done'],
+            counts: [pending, done],
+            index: _showsDone ? 1 : 0,
+            onSelected: (i) => setState(() => _showsDone = i == 1),
+          ),
+        ),
+        SlideIn(
+          page: _showsDone ? 1 : 0,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(height: safe.top + 20),
-              const PageColumn(child: PageTitle('All tasks')),
-              const SizedBox(height: 8),
-              PageColumn(
-                child: _Switch(
-                  labels: const ['To do', 'Done'],
-                  counts: [pending, done],
-                  index: _showsDone ? 1 : 0,
-                  onSelected: (i) => setState(() => _showsDone = i == 1),
-                ),
-              ),
-              SlideIn(
-                page: _showsDone ? 1 : 0,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (isEmpty)
-                      PageColumn(
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 32),
-                          child: Text(
-                            _showsDone
-                                ? 'Finished tasks will show up here.'
-                                : 'Nothing to do. Tap + to add a task.',
-                            style: AppText.title.copyWith(
-                              color: AppColors.textMuted,
-                            ),
-                          ),
-                        ),
+              if (isEmpty)
+                PageColumn(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 32),
+                    child: Text(
+                      _showsDone
+                          ? 'Finished tasks will show up here.'
+                          : 'Nothing to do. Tap + to add a task.',
+                      style: context.text.title.copyWith(
+                        color: context.colors.textMuted,
                       ),
-                    // The other side starts afresh instead of moving rows
-                    // around.
-                    AnimatedRows(
-                      key: ValueKey(_showsDone),
-                      rows: [
-                        for (final group in groups)
-                          if (provider.inGroup(group, now) case final tasks
-                              when tasks.isNotEmpty)
-                            _Group(
-                              key: ValueKey(group),
-                              group: group,
-                              tasks: tasks,
-                              now: now,
-                            ),
-                      ],
                     ),
-                  ],
+                  ),
                 ),
+              // The other side starts afresh instead of moving rows around.
+              AnimatedRows(
+                key: ValueKey(_showsDone),
+                rows: [
+                  for (final group in groups)
+                    if (provider.inGroup(group, now) case final tasks
+                        when tasks.isNotEmpty)
+                      _Group(
+                        key: ValueKey(group),
+                        group: group,
+                        tasks: tasks,
+                        now: now,
+                      ),
+                ],
               ),
             ],
-          ),
-        ),
-        // On a short page, the version is at the end of the screen instead of
-        // right below the tasks.
-        SliverFillRemaining(
-          hasScrollBody: false,
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: Padding(
-              padding: EdgeInsets.only(top: 40, bottom: safe.bottom + 24),
-              child: const PageColumn(child: AboutApp()),
-            ),
           ),
         ),
       ],
@@ -136,7 +117,7 @@ class _Switch extends StatelessWidget {
     return SizedBox(
       height: 58,
       child: Surface(
-        style: SurfaceStyle.track,
+        style: context.surfaces.track,
         radius: _radius,
         child: Material(
           type: MaterialType.transparency,
@@ -156,15 +137,15 @@ class _Switch extends StatelessWidget {
                       TextSpan(
                         text: '${counts[i]}',
                         style: TextStyle(
-                          color: selected ? AppColors.accentText : null,
+                          color: selected ? context.colors.accentText : null,
                         ),
                       ),
                     ],
                   ),
                   maxLines: 1,
-                  style: AppText.title.copyWith(
+                  style: context.text.title.copyWith(
                     fontSize: 17,
-                    color: selected ? AppColors.text : AppColors.textMuted,
+                    color: selected ? null : context.colors.textMuted,
                   ),
                 ),
               ),
@@ -190,15 +171,15 @@ class _Group extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = AppText.accent.copyWith(
+    final style = context.text.accent.copyWith(
       fontSize: 16,
-      color: group == TaskGroup.overdue ? AppColors.dangerText : null,
+      color: group == TaskGroup.overdue ? context.colors.dangerText : null,
     );
     return PageColumn(
       child: Padding(
         padding: const EdgeInsets.only(top: 16),
         child: Surface(
-          style: SurfaceStyle.panel,
+          style: context.surfaces.panel,
           radius: 26,
           child: Material(
             type: MaterialType.transparency,

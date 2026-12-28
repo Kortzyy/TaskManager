@@ -265,9 +265,9 @@ class _SwipeAway extends StatelessWidget {
                       opacity: shown,
                       child: Transform.scale(
                         scale: 0.6 + 0.4 * shown,
-                        child: const Icon(
+                        child: Icon(
                           Icons.delete_outline_rounded,
-                          color: AppColors.danger,
+                          color: context.colors.danger,
                           size: 28,
                         ),
                       ),

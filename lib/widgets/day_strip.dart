@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/app_theme.dart';
 import '../utils/date_labels.dart';
 import 'key_button.dart';
-import 'surface.dart';
 
 // Two weeks of days to choose from in one tap. The first key is for no date at
 // all, and the last one opens a calendar for any other date.
@@ -177,10 +176,12 @@ class _DayKey extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bottom = this.bottom;
-    final muted = isSelected ? AppColors.text : AppColors.textMuted;
+    final text = context.text;
+    final color = isSelected ? AppColors.onPrimary : context.colors.text;
+    final muted = isSelected ? AppColors.onPrimary : context.colors.textMuted;
     return KeyButton(
       onTap: onTap,
-      style: isSelected ? SurfaceStyle.violetDay : SurfaceStyle.key,
+      style: isSelected ? AppSurfaces.violetDay : null,
       radius: 20,
       selected: isSelected,
       semanticLabel: label,
@@ -190,18 +191,18 @@ class _DayKey extends StatelessWidget {
           Text(
             top,
             style: isWord
-                ? AppText.title.copyWith(fontSize: 16, color: muted)
-                : AppText.label.copyWith(color: muted),
+                ? text.title.copyWith(fontSize: 16, color: muted)
+                : text.label.copyWith(color: muted),
           ),
           if (!isWord) const SizedBox(height: 3),
           if (bottom == null)
-            const Icon(Icons.calendar_month_rounded, size: 24)
+            Icon(Icons.calendar_month_rounded, size: 24, color: color)
           else
             Text(
               bottom,
               style: isWord
-                  ? AppText.title.copyWith(fontSize: 16, color: muted)
-                  : AppText.display(24),
+                  ? text.title.copyWith(fontSize: 16, color: muted)
+                  : text.display(24).copyWith(color: color),
             ),
         ],
       ),

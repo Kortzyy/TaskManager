@@ -5,7 +5,9 @@ import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/date_labels.dart';
 import '../utils/haptics.dart';
+import '../widgets/bell_key.dart';
 import '../widgets/day_sheet.dart';
+import '../widgets/dock_icons.dart';
 import '../widgets/key_button.dart';
 import '../widgets/page_column.dart';
 
@@ -100,65 +102,83 @@ class _WeekHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = AppText.caption.copyWith(
-      fontFamily: AppText.family,
-      fontSize: 16,
-    );
-    final button = TextButton.styleFrom(
-      padding: EdgeInsets.zero,
-      minimumSize: const Size(0, AppGrid.touchTarget),
-      textStyle: text,
-    );
-
     return Column(
       children: [
         PageTitle(
           title,
           trailing: Row(
             children: [
-              _arrow('Previous week', Icons.chevron_left_rounded, onPrevious),
-              const SizedBox(width: 8),
-              _arrow('Next week', Icons.chevron_right_rounded, onNext),
+              if (onToday != null) ...[_todayKey(), const SizedBox(width: 8)],
+              const BellKey(),
             ],
           ),
         ),
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Flexible(
-              child: TextButton.icon(
-                onPressed: onPickDate,
-                style: button.copyWith(
-                  foregroundColor: WidgetStatePropertyAll(AppColors.textMuted),
-                ),
-                iconAlignment: IconAlignment.end,
-                icon: const Icon(Icons.expand_more_rounded, size: 20),
-                label: FittedBox(fit: BoxFit.scaleDown, child: Text(range)),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _range(context),
               ),
             ),
-            if (onToday != null)
-              TextButton(
-                onPressed: () {
-                  Haptics.press();
-                  onToday!();
-                },
-                style: button,
-                child: const Text('Back to today'),
-              ),
+            const SizedBox(width: 8),
+            // Each arrow is right below a key of the title.
+            _arrow('Previous week', Icons.chevron_left_rounded, onPrevious),
+            const SizedBox(width: 8),
+            _arrow('Next week', Icons.chevron_right_rounded, onNext),
           ],
         ),
       ],
     );
   }
 
-  Widget _arrow(String tooltip, IconData icon, VoidCallback onTap) => SizedBox(
-    width: 50,
-    height: AppGrid.touchTarget,
+  Widget _range(BuildContext context) {
+    return TextButton.icon(
+      onPressed: onPickDate,
+      style: TextButton.styleFrom(
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(0, AppGrid.touchTarget),
+        foregroundColor: context.colors.textMuted,
+        textStyle: context.text.caption.copyWith(
+          fontFamily: AppText.family,
+          fontSize: 16,
+        ),
+      ),
+      iconAlignment: IconAlignment.end,
+      icon: const Icon(Icons.expand_more_rounded, size: 20),
+      label: FittedBox(fit: BoxFit.scaleDown, child: Text(range)),
+    );
+  }
+
+  Widget _todayKey() => SizedBox.fromSize(
+    size: BellKey.size,
     child: KeyButton(
-      onTap: onTap,
-      radius: 17,
-      tooltip: tooltip,
-      child: Icon(icon, size: 28),
+      onTap: onToday!,
+      radius: BellKey.radius,
+      tooltip: 'Back to today',
+      child: Center(
+        child: DockIconView(
+          icon: DockIcon.today,
+          selected: false,
+          today: DateTime.now(),
+        ),
+      ),
     ),
   );
+
+  Widget _arrow(String tooltip, IconData icon, VoidCallback onTap) =>
+      IconButton(
+        tooltip: tooltip,
+        onPressed: () {
+          Haptics.press();
+          onTap();
+        },
+        style: IconButton.styleFrom(
+          fixedSize: BellKey.size,
+          padding: EdgeInsets.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        iconSize: 30,
+        icon: Icon(icon),
+      );
 }

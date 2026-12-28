@@ -61,7 +61,11 @@ class _DaySheetState extends State<DaySheet> {
       bounce: 0.1,
       duration: const Duration(milliseconds: 360),
       builder: (context, tab) => CustomPaint(
-        painter: _SheetPainter(tab: tab, tabHeight: _tabHeight),
+        painter: _SheetPainter(
+          tab: tab,
+          tabHeight: _tabHeight,
+          style: context.surfaces.sheet,
+        ),
         child: _content(context),
       ),
     );
@@ -116,11 +120,16 @@ class _DaySheetState extends State<DaySheet> {
 
 // The outline of the sheet with its tab, whose corners flow into the sheet.
 class _SheetPainter extends CustomPainter {
-  const _SheetPainter({required this.tab, required this.tabHeight});
+  const _SheetPainter({
+    required this.tab,
+    required this.tabHeight,
+    required this.style,
+  });
 
   // The day the tab is at. Halfway between two days while it slides.
   final double tab;
   final double tabHeight;
+  final SurfaceStyle style;
 
   static const _corner = 28.0;
   static const _tabCorner = 20.0;
@@ -134,29 +143,12 @@ class _SheetPainter extends CustomPainter {
     final outline = _outline(size, left, right);
     final box = Offset.zero & size;
 
+    for (final shadow in style.shadows) {
+      canvas.drawPath(outline.shift(shadow.offset), shadow.toPaint());
+    }
     canvas
-      ..drawPath(
-        outline.shift(const Offset(0, -4)),
-        Paint()
-          ..color = const Color(0x40000000)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14),
-      )
-      ..drawPath(
-        outline,
-        Paint()
-          ..shader = const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFF423D94),
-              Color(0xFF2B2965),
-              Color(0xFF1E1D42),
-              Color(0xFF16162A),
-            ],
-            stops: [0, 0.26, 0.55, 1],
-          ).createShader(box),
-      )
-      ..drawPath(outline, rimPaint(box, 0.4));
+      ..drawPath(outline, Paint()..shader = style.fill.createShader(box))
+      ..drawPath(outline, rimPaint(box, style));
   }
 
   Path _outline(Size size, double left, double right) {
@@ -207,7 +199,8 @@ class _SheetPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SheetPainter oldDelegate) => tab != oldDelegate.tab;
+  bool shouldRepaint(_SheetPainter oldDelegate) =>
+      tab != oldDelegate.tab || style != oldDelegate.style;
 }
 
 class _Day extends StatelessWidget {
@@ -229,7 +222,8 @@ class _Day extends StatelessWidget {
   Widget build(BuildContext context) {
     final fromToday = daysBetween(now, day);
     final isPast = fromToday < 0;
-    final muted = Colors.white.withValues(alpha: 0.55);
+    final colors = context.colors;
+    final text = context.text;
     final count = switch (tasks.length) {
       0 => 'no tasks',
       1 => '1 task',
@@ -258,19 +252,21 @@ class _Day extends StatelessWidget {
                 const SizedBox(height: 10),
                 Text(
                   '${day.day}',
-                  style: AppText.display(23).copyWith(
-                    color: fromToday == 0 && !isOpen
-                        ? AppColors.accentText
-                        : isPast && !isOpen
-                        ? muted
-                        : null,
-                  ),
+                  style: text
+                      .display(23)
+                      .copyWith(
+                        color: fromToday == 0 && !isOpen
+                            ? colors.accentText
+                            : isPast && !isOpen
+                            ? colors.textFaint
+                            : null,
+                      ),
                 ),
                 const SizedBox(height: 3),
                 Text(
                   shortWeekday(day),
-                  style: AppText.label.copyWith(
-                    color: isOpen ? AppColors.text : muted,
+                  style: text.label.copyWith(
+                    color: isOpen ? colors.text : colors.textFaint,
                   ),
                 ),
               ],
@@ -295,6 +291,7 @@ class _Blocks extends StatelessWidget {
   Widget build(BuildContext context) {
     final done = tasks.where((task) => task.isDone).length;
     final overdue = tasks.where((task) => task.isOverdue(now)).length;
+    final colors = context.colors;
     // Every week piles up its own blocks, a little later for each day.
     return TweenAnimationBuilder<double>(
       key: ValueKey(day),
@@ -308,6 +305,7 @@ class _Blocks extends StatelessWidget {
           done: done,
           overdue: overdue,
           risen: risen,
+          colors: colors,
         ),
       ),
     );
@@ -320,6 +318,7 @@ class _BlocksPainter extends CustomPainter {
     required this.done,
     required this.overdue,
     required this.risen,
+    required this.colors,
   });
 
   static const _mostBlocks = 12;
@@ -328,6 +327,7 @@ class _BlocksPainter extends CustomPainter {
   final int done;
   final int overdue;
   final double risen;
+  final AppColors colors;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -343,7 +343,7 @@ class _BlocksPainter extends CustomPainter {
           size.height,
           const Radius.circular(2),
         ),
-        Paint()..color = Colors.white.withValues(alpha: 0.14),
+        Paint()..color = colors.text.withValues(alpha: 0.14),
       );
       return;
     }
@@ -367,12 +367,12 @@ class _BlocksPainter extends CustomPainter {
         radius,
       );
       if (i < doneBlocks) {
-        canvas.drawRRect(block, Paint()..color = AppColors.primaryLight);
+        canvas.drawRRect(block, Paint()..color = colors.mark);
         continue;
       }
       final color = i < doneBlocks + overdueBlocks
-          ? AppColors.danger
-          : AppColors.primaryLight;
+          ? colors.danger
+          : colors.mark;
       canvas
         ..drawRRect(block, Paint()..color = color.withValues(alpha: 0.16))
         ..drawRRect(
@@ -390,7 +390,8 @@ class _BlocksPainter extends CustomPainter {
       count != oldDelegate.count ||
       done != oldDelegate.done ||
       overdue != oldDelegate.overdue ||
-      risen != oldDelegate.risen;
+      risen != oldDelegate.risen ||
+      colors != oldDelegate.colors;
 }
 
 // The tasks of the open day.
@@ -428,11 +429,14 @@ class _OpenDay extends StatelessWidget {
               Expanded(
                 child: Semantics(
                   header: true,
-                  child: Text(title, style: AppText.heading),
+                  child: Text(title, style: context.text.heading),
                 ),
               ),
               if (tasks.isNotEmpty)
-                Text('$done of ${tasks.length} done', style: AppText.caption),
+                Text(
+                  '$done of ${tasks.length} done',
+                  style: context.text.caption,
+                ),
             ],
           ),
         ),
@@ -443,9 +447,9 @@ class _OpenDay extends StatelessWidget {
             ),
             child: Text(
               'Nothing planned. Tap + to add a task on this day.',
-              style: AppText.title.copyWith(
+              style: context.text.title.copyWith(
                 fontWeight: FontWeight.w500,
-                color: AppColors.textMuted,
+                color: context.colors.textMuted,
               ),
             ),
           ),

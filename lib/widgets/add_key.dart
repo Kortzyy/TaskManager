@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/app_theme.dart';
 import 'dock.dart';
 import 'key_button.dart';
 import 'page_column.dart';
-import 'surface.dart';
 
 // The key that adds a task. It floats above the dock on every tab.
 class AddKey extends StatelessWidget {
@@ -36,10 +36,14 @@ class AddKey extends StatelessWidget {
         ).copyWith(preferBelow: false, verticalOffset: _size / 2 + 8),
         child: KeyButton(
           onTap: onTap,
-          style: SurfaceStyle.violetKey,
+          style: AppSurfaces.violetKey,
           radius: radius,
           tooltip: 'Add task',
-          child: const Icon(Icons.add_rounded, size: 34),
+          child: const Icon(
+            Icons.add_rounded,
+            size: 34,
+            color: AppColors.onPrimary,
+          ),
         ),
       ),
     );

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/app_theme.dart';
 import '../utils/haptics.dart';
 import 'key_button.dart';
 import 'spring.dart';
@@ -74,7 +75,7 @@ class _SlidingKeysState extends State<SlidingKeys> {
                         width: slot,
                         height: double.infinity,
                         child: Surface(
-                          style: SurfaceStyle.selectedKey,
+                          style: context.surfaces.selectedKey,
                           radius: widget.radius,
                           depth: KeyButton.depth,
                         ),

@@ -9,7 +9,6 @@ import '../widgets/cross_out.dart';
 import '../widgets/key_button.dart';
 import '../widgets/page_column.dart';
 import '../widgets/strike_text.dart';
-import '../widgets/surface.dart';
 import 'today_screen.dart';
 
 // The first page teaches the one gesture of the app. You cross out "Someday"
@@ -171,7 +170,10 @@ class _WelcomeScreenState extends State<WelcomeScreen>
         const AppLogo(size: 44),
         const SizedBox(width: 12),
         Expanded(
-          child: Text('ToDos', style: AppText.heading.copyWith(fontSize: 24)),
+          child: Text(
+            'ToDos',
+            style: context.text.heading.copyWith(fontSize: 24),
+          ),
         ),
       ],
     );
@@ -182,14 +184,25 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       height: 64,
       child: KeyButton(
         onTap: crossOut,
-        style: SurfaceStyle.violetKey,
+        style: AppSurfaces.violetKey,
         radius: 22,
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 24),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
           child: Row(
             children: [
-              Expanded(child: Text('Start today', style: AppText.heading)),
-              Icon(Icons.arrow_forward_rounded, size: 28),
+              Expanded(
+                child: Text(
+                  'Start today',
+                  style: context.text.heading.copyWith(
+                    color: AppColors.onPrimary,
+                  ),
+                ),
+              ),
+              const Icon(
+                Icons.arrow_forward_rounded,
+                size: 28,
+                color: AppColors.onPrimary,
+              ),
             ],
           ),
         ),
@@ -198,18 +211,20 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   }
 
   Widget _words(Strike strike, double size) {
+    final colors = context.colors;
+    final style = context.text.display(size);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         StrikeText(
           _from,
           strike: strike,
-          style: AppText.display(size),
+          style: style,
           maxLines: 1,
           textScaler: TextScaler.noScaling,
           lead: AppGrid.margin,
           showMarker: true,
-          gapColor: const Color(0xFF17172E),
+          gapColor: colors.backgroundMiddle,
         ),
         Hero(
           tag: TodayScreen.titleHero,
@@ -223,8 +238,8 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                 return Text(
                   _to,
                   textScaler: TextScaler.noScaling,
-                  style: AppText.display(size).copyWith(
-                    color: Colors.white.withValues(alpha: 0.17 + 0.83 * lit),
+                  style: style.copyWith(
+                    color: colors.text.withValues(alpha: 0.17 + 0.83 * lit),
                   ),
                 );
               },
@@ -234,9 +249,9 @@ class _WelcomeScreenState extends State<WelcomeScreen>
         const SizedBox(height: 28),
         Text(
           'Cross out someday,\nand start with today.',
-          style: AppText.title.copyWith(
+          style: context.text.title.copyWith(
             height: 1.4,
-            color: Colors.white.withValues(alpha: 0.78),
+            color: colors.text.withValues(alpha: 0.78),
           ),
         ),
       ],
@@ -244,9 +259,9 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   }
 
   // The font size at which [text] is exactly [width] wide.
-  static double _sizeToFill(double width, String text) {
+  double _sizeToFill(double width, String text) {
     final painter = TextPainter(
-      text: TextSpan(text: text, style: AppText.display(100)),
+      text: TextSpan(text: text, style: context.text.display(100)),
       textDirection: TextDirection.ltr,
     )..layout();
     final size = 100 * width / painter.width;
@@ -271,7 +286,7 @@ class _FlyingTitle extends StatelessWidget {
       child: Text(
         text,
         textScaler: TextScaler.noScaling,
-        style: AppText.display(96),
+        style: context.text.display(96),
       ),
     ),
   );

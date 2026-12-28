@@ -12,7 +12,6 @@ import '../widgets/backdrop.dart';
 import '../widgets/day_strip.dart';
 import '../widgets/key_button.dart';
 import '../widgets/page_column.dart';
-import '../widgets/surface.dart';
 import '../widgets/time_dial.dart';
 
 // Collects a title and an optional date and time. It closes with true when the
@@ -130,7 +129,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
                             'Day',
                             value: Text(
                               date == null ? 'No date' : relativeDay(date, now),
-                              style: AppText.accent,
+                              style: context.text.accent,
                             ),
                           ),
                         ),
@@ -176,7 +175,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
       padding: const EdgeInsets.only(top: 20, bottom: 16),
       child: Row(
         children: [
-          const Expanded(child: Text('New task', style: AppText.heading)),
+          Expanded(child: Text('New task', style: context.text.heading)),
           SizedBox(
             width: 50,
             height: AppGrid.touchTarget,
@@ -196,7 +195,8 @@ class _AddTaskScreenState extends State<AddTaskScreen>
     // The type is large already, so it follows the text size setting only up
     // to a point.
     final scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2);
-    final style = AppText.display(44, height: 1.08);
+    final style = context.text.display(44, height: 1.08);
+    final colors = context.colors;
 
     return AnimatedBuilder(
       animation: _shake,
@@ -223,14 +223,14 @@ class _AddTaskScreenState extends State<AddTaskScreen>
               onChanged: (_) {
                 if (_titleIsMissing) setState(() => _titleIsMissing = false);
               },
-              cursorColor: AppColors.primaryLight,
+              cursorColor: colors.mark,
               cursorWidth: 5,
               cursorRadius: const Radius.circular(3),
               style: style,
               decoration: InputDecoration.collapsed(
                 hintText: 'What needs doing?',
                 hintStyle: style.copyWith(
-                  color: Colors.white.withValues(alpha: 0.36),
+                  color: colors.text.withValues(alpha: 0.36),
                 ),
               ),
             ),
@@ -240,7 +240,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
             liveRegion: _titleIsMissing,
             child: Text(
               _titleIsMissing ? 'Write down what it is first' : '',
-              style: AppText.caption.copyWith(color: AppColors.dangerText),
+              style: context.text.caption.copyWith(color: colors.dangerText),
             ),
           ),
         ],
@@ -266,7 +266,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
                 style: TextButton.styleFrom(
                   padding: EdgeInsets.zero,
                   minimumSize: const Size(0, AppGrid.touchTarget),
-                  textStyle: AppText.accent.copyWith(
+                  textStyle: context.text.accent.copyWith(
                     fontFamily: AppText.family,
                   ),
                 ),
@@ -282,7 +282,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
                       Haptics.press();
                       setState(() => _time = null);
                     },
-                    color: AppColors.textMuted,
+                    color: context.colors.textMuted,
                     iconSize: 24,
                     icon: const Icon(Icons.cancel_rounded),
                   ),
@@ -304,14 +304,25 @@ class _AddTaskScreenState extends State<AddTaskScreen>
       height: 64,
       child: KeyButton(
         onTap: _save,
-        style: SurfaceStyle.violetKey,
+        style: AppSurfaces.violetKey,
         radius: 22,
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 24),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
           child: Row(
             children: [
-              Expanded(child: Text('Save task', style: AppText.heading)),
-              Icon(Icons.check_rounded, size: 28),
+              Expanded(
+                child: Text(
+                  'Save task',
+                  style: context.text.heading.copyWith(
+                    color: AppColors.onPrimary,
+                  ),
+                ),
+              ),
+              const Icon(
+                Icons.check_rounded,
+                size: 28,
+                color: AppColors.onPrimary,
+              ),
             ],
           ),
         ),
@@ -333,13 +344,18 @@ class _SectionTitle extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: AppGrid.touchTarget),
       child: Row(
         children: [
+          Text(
+            text,
+            style: context.text.accent.copyWith(color: context.colors.text),
+          ),
+          const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              text,
-              style: AppText.accent.copyWith(color: AppColors.text),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: value,
             ),
           ),
-          value,
         ],
       ),
     );
