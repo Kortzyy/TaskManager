@@ -9,8 +9,12 @@ on:
   push:
     branches: [main]
 
-# One at a time, so a push never overtakes the one before it.
-concurrency: release
+# A new push stops the one before it, and publishes everything itself. GitHub
+# doesn't let a workflow publish an older commit when main has another version of
+# this file by then.
+concurrency:
+  group: release
+  cancel-in-progress: true
 
 defaults:
   run:

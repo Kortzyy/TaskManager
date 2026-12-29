@@ -2,9 +2,12 @@
 
 A simple, modern task manager built with Flutter and Provider.
 
-![The Today and Week screens in dark mode, and the All and New task screens in light mode](docs/preview.png)
+<!-- The video is an upload on GitHub, because a README doesn't play a video from the repository. To change it, drag the new one into the text box of a new issue, and put the link that you get there on the next line. -->
+https://github.com/user-attachments/assets/ad37a90d-0da3-4666-a2a6-401943f8340b
 
 ## Features
+
+<a href="https://github.com/Kortzyy/TaskManager/releases/latest"><img src="docs/poster.jpg" alt="The poster of ToDos. Someday is crossed out, and below it is Today. Tap the poster to get the Android app." width="320" align="right"></a>
 
 - **Today:** a pile of cards with the next task in front. Drag across its title to cross it out, or tap the check. Tap another card to bring it to the front.
 - **Week:** how full each day is. Every block is a task: filled when it is done, outlined when it isn't, and red when it is overdue. Tap a day, or slide over the days, to see the tasks.
@@ -13,6 +16,8 @@ A simple, modern task manager built with Flutter and Provider.
 - **Edit and pin:** tap the pencil of a task to change anything about it. Tap its pin to keep it first on every tab until it is done.
 - **Notifications:** one day before a task is due, your phone reminds you of it, even when the app is closed. The bell in the upper right shows how many reminders are new. Tap it to see what is due within a day and what is overdue. If your phone blocks the reminders, that page helps you fix it.
 - **More:** the last tab has the light mode, what the app is, who made it, its version, and **Check for updates**. If there is a newer version, the same button updates the app. It downloads only what has changed, which is usually a few MB.
+
+![The Today and Week screens in dark mode, and the All and New task screens in light mode](docs/preview.png)
 
 On Android, the app saves your tasks and the light mode on the phone. On other platforms they last until you close the app, and there are no reminders outside the app.
 
@@ -48,7 +53,7 @@ GitHub builds and publishes the app by itself. For every new version:
 2. Write what is new in `docs/release-notes.md`. This becomes the page of the release, with the version filled in.
 3. Push to `main`.
 
-`.github/workflows/release.yml` then runs the tests, builds `ToDos.apk`, makes the small updates for it, and publishes everything as the latest [release](https://github.com/Kortzyy/TaskManager/releases), where **Check for updates** finds it. You can follow it on the [Actions](https://github.com/Kortzyy/TaskManager/actions) page. If a step fails, nothing is published. A push without a new version doesn't publish anything either.
+`.github/workflows/release.yml` then runs the tests, builds `ToDos.apk`, makes the small updates for it, and publishes everything as the latest [release](https://github.com/Kortzyy/TaskManager/releases), where **Check for updates** finds it. You can follow it on the [Actions](https://github.com/Kortzyy/TaskManager/actions) page. If a step fails, nothing is published. A push without a new version doesn't publish anything either. If you push again before it is done, GitHub stops and starts again with the newer push, so only that one is published.
 
 The workflow builds with the Flutter version in `FLUTTER_VERSION`. When you upgrade Flutter on your computer, change it there too.
 
@@ -121,7 +126,7 @@ lib/
 android/app/src/main/kotlin/
                     The Android side of utils/phone.dart, and the reminders
 assets/fonts/       Bricolage Grotesque font files
-docs/               The picture at the top of this page, and the text of a release
+docs/               The pictures on this page, and the text of a release
 test/               Widget and logic tests
 tool/               Makes the small updates of a release
 .github/workflows/  Publishes a release after a push with a new version
