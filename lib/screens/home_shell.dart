@@ -41,13 +41,18 @@ class _HomeShellState extends State<HomeShell> {
   final _addKey = GlobalKey();
   late final _tasks = context.read<TaskProvider>();
   late final AppLifecycleListener _lifecycle;
-  late final Timer _clock;
+  late Timer _clock;
   int _tab = 0;
-  DateTime _selectedDay = DateUtils.dateOnly(DateTime.now());
 
-  // What you search for on the All tab. It ends when you leave the tab or add a
-  // task, because otherwise it could look as if tasks were gone.
+  // The day that is open on the Week tab. Null for today, because that is
+  // another day after midnight.
+  DateTime? _openDay;
+
+  // What you search for on the All tab, and which side of it is open. Both start
+  // again when you leave the tab or add a task, because otherwise it could look
+  // as if tasks were gone.
   final _search = TextEditingController();
+  bool _showsDone = false;
 
   @override
   void initState() {
@@ -55,10 +60,7 @@ class _HomeShellState extends State<HomeShell> {
     // By the time the app is opened again, "today" can be another day. And while
     // it is open, a reminder can come.
     _lifecycle = AppLifecycleListener(onResume: _tasks.timePassed);
-    _clock = Timer.periodic(
-      const Duration(minutes: 1),
-      (_) => _tasks.timePassed(),
-    );
+    _waitForNextMinute();
     Phone.onReminderTap(_showNotifications);
     if (widget.showsNotifications) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _showNotifications());
@@ -73,19 +75,33 @@ class _HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
+  // A reminder comes at the start of a minute, and so does midnight.
+  void _waitForNextMinute() {
+    final now = DateTime.now();
+    final passed = Duration(seconds: now.second, milliseconds: now.millisecond);
+    _clock = Timer(const Duration(minutes: 1) - passed, () {
+      _tasks.timePassed();
+      _waitForNextMinute();
+    });
+  }
+
   void _openTab(int tab) {
-    if (tab != _allTab) _search.clear();
+    if (tab != _allTab) _resetAllTab();
     setState(() => _tab = tab);
+  }
+
+  void _resetAllTab() {
+    _search.clear();
+    setState(() => _showsDone = false);
   }
 
   // Opens the page for a new task out of the add key. From the Week tab, the
   // new task starts on the day that is open there.
   void _addTask() {
-    _search.clear();
+    _resetAllTab();
+    final openDay = _tab == _weekTab ? _openDay : null;
     final page = AddTaskScreen(
-      initialDate: _tab == _weekTab
-          ? _selectedDay
-          : DateUtils.dateOnly(DateTime.now()),
+      initialDate: openDay ?? DateUtils.dateOnly(DateTime.now()),
     );
     page.open(
       context,
@@ -142,10 +158,14 @@ class _HomeShellState extends State<HomeShell> {
         children: [
           TodayScreen(onAdd: _addTask, onSeeAll: () => _openTab(_allTab)),
           WeekScreen(
-            selectedDay: _selectedDay,
-            onDaySelected: (day) => setState(() => _selectedDay = day),
+            openDay: _openDay,
+            onDaySelected: (day) => setState(() => _openDay = day),
           ),
-          TaskListScreen(search: _search),
+          TaskListScreen(
+            search: _search,
+            showsDone: _showsDone,
+            onSideSelected: (done) => setState(() => _showsDone = done),
+          ),
           const MoreScreen(),
         ],
       ),

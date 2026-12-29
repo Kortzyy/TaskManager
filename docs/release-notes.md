@@ -10,17 +10,15 @@
 
 </div>
 
-## What's new in 1.15
+## What's new in 1.16
 
 | | |
 | --- | --- |
+| **Small updates** | The app now updates itself, and downloads only what has changed. |
+| **Smaller app** | 33 MB instead of 52 MB. |
 | **Reminders** | They come on time, also when the app is closed. If your phone blocks them, the bell shows how to fix that. |
-| **Title and note** | Every task has a title, with a note below it. |
-| **Edit** | Change a task after you save it. |
-| **Pin** | Keep important tasks at the top. |
-| **Search** | Find any task from the All tab. |
-| **Logo** | It is now on every tab. |
-| **About** | It now says who made the app. |
+| **Nothing gets lost** | Going back by accident no longer throws away what you have typed. The app asks first. |
+| **Fixes** | A new task is always in view after you save it, Undo no longer covers the save button, and the Week tab moves on at midnight. |
 
 ## How to install
 
@@ -30,3 +28,5 @@
 
 > [!TIP]
 > Already have version 1.14.1 or newer? Open **More** and tap **Check for updates**.
+
+You only need `ToDos.apk`. The app gets the files that end in `.update` by itself.

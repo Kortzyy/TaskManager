@@ -9,9 +9,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 // Does what lib/utils/phone.dart asks for.
 class MainActivity : FlutterActivity() {
@@ -26,6 +28,7 @@ class MainActivity : FlutterActivity() {
         // The phone can close the app to save memory, and open it later with the
         // same intent. That isn't a new tap.
         wasOpenedByReminder = savedInstanceState == null && isTapOnReminder(intent)
+        forgetInstalledUpdate()
         super.onCreate(savedInstanceState)
     }
 
@@ -38,6 +41,12 @@ class MainActivity : FlutterActivity() {
                     val link = Uri.parse(call.arguments as String)
                     result.success(open(Intent(Intent.ACTION_VIEW, link)))
                 }
+
+                "installedApk" -> result.success(applicationInfo.sourceDir)
+
+                "updateFolder" -> result.success(updateFolder().path)
+
+                "install" -> result.success(install(File(call.arguments as String)))
 
                 "read" -> result.success(texts().getString(call.arguments as String, null))
 
@@ -94,6 +103,30 @@ class MainActivity : FlutterActivity() {
         val isRepeated = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         return intent.action == Reminders.ACTION_OPEN && !isRepeated
     }
+
+    // Where the app makes the APK of a newer version. res/xml/update_files.xml
+    // lets the phone read it there.
+    private fun updateFolder() = File(cacheDir, "update")
+
+    // Once it is installed, that APK only takes up space.
+    private fun forgetInstalledUpdate() {
+        val installedAt = packageManager.getPackageInfo(packageName, 0).lastUpdateTime
+        if (updateFolder().lastModified() < installedAt) updateFolder().deleteRecursively()
+    }
+
+    // The phone asks if it may do this. Android closes the app to replace it, so
+    // the page that says when it is done has to be a task of its own.
+    private fun install(apk: File): Boolean =
+        open(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(
+                    FileProvider.getUriForFile(this, "$packageName.update", apk),
+                    "application/vnd.android.package-archive",
+                )
+                .addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK,
+                ),
+        )
 
     // The texts that the app keeps on the phone.
     private fun texts() = getSharedPreferences("texts", Context.MODE_PRIVATE)

@@ -10,6 +10,18 @@ abstract final class Phone {
   static Future<bool> openLink(Uri link) async =>
       await _ask<bool>('openLink', '$link') ?? false;
 
+  // The APK that the app was installed from. Null if there is none here.
+  static Future<String?> installedApk() => _ask<String>('installedApk');
+
+  // Where the files of an update can be. The phone empties this folder after it
+  // has installed the update.
+  static Future<String?> updateFolder() => _ask<String>('updateFolder');
+
+  // Lets the phone ask if it may install an APK from that folder. Says whether
+  // the phone can do that.
+  static Future<bool> install(String apk) async =>
+      await _ask<bool>('install', apk) ?? false;
+
   // Keeps a text on the phone, so that it is still there when the app starts
   // again.
   static Future<void> write(String name, String text) =>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The only folder that the phone can read a file from: the one in which the app
+     makes the APK of a newer version. -->
+<paths>
+    <cache-path name="update" path="update/"/>
+</paths>

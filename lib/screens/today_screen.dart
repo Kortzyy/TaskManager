@@ -7,7 +7,7 @@ import '../theme/app_theme.dart';
 import '../utils/date_labels.dart';
 import '../widgets/bell_key.dart';
 import '../widgets/page_column.dart';
-import '../widgets/spring.dart';
+import '../widgets/progress_line.dart';
 import '../widgets/task_pile.dart';
 
 // The Today tab: how far along the day is, and the pile of tasks to do next.
@@ -71,7 +71,7 @@ class TodayScreen extends StatelessWidget {
   }
 }
 
-// How much of today is done, as a line that gets longer.
+// How much of today is done.
 class _Progress extends StatelessWidget {
   const _Progress(this.today);
 
@@ -83,58 +83,10 @@ class _Progress extends StatelessWidget {
     final total = today.length;
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 32),
-      child: Row(
-        children: [
-          Expanded(
-            child: Spring(
-              value: total == 0 ? 0 : done / total,
-              bounce: 0,
-              duration: const Duration(milliseconds: 600),
-              builder: (context, part) => CustomPaint(
-                size: const Size.fromHeight(6),
-                painter: _ProgressPainter(part.clamp(0.0, 1.0), context.colors),
-              ),
-            ),
-          ),
-          const SizedBox(width: 20),
-          Text(
-            total == 0 ? 'Nothing due today' : '$done of $total done',
-            style: context.text.caption,
-          ),
-        ],
+      child: ProgressLine(
+        part: total == 0 ? 0 : done / total,
+        label: total == 0 ? 'Nothing due today' : '$done of $total done',
       ),
     );
   }
-}
-
-class _ProgressPainter extends CustomPainter {
-  const _ProgressPainter(this.part, this.colors);
-
-  final double part;
-  final AppColors colors;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final radius = Radius.circular(size.height / 2);
-    final track = Offset.zero & size;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(track, radius),
-      Paint()..color = colors.text.withValues(alpha: 0.12),
-    );
-    if (part == 0) return;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Offset.zero & Size(size.width * part, size.height),
-        radius,
-      ),
-      Paint()
-        ..shader = LinearGradient(
-          colors: [AppColors.primary, colors.mark],
-        ).createShader(track),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_ProgressPainter oldDelegate) =>
-      part != oldDelegate.part || colors != oldDelegate.colors;
 }

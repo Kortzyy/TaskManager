@@ -139,7 +139,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
       context: context,
       initialDate: initial,
       firstDate: initial.isBefore(today) ? initial : today,
-      lastDate: DateTime(today.year + 5, 12, 31),
+      lastDate: DateTime(math.max(today.year, initial.year) + 5, 12, 31),
     );
     if (picked != null && mounted) _setDate(picked);
   }
@@ -178,6 +178,52 @@ class _AddTaskScreenState extends State<AddTaskScreen>
     );
   }
 
+  // Whether closing the page would lose something that you have typed or changed.
+  bool get _hasChanges {
+    final task = widget.task;
+    if (task == null) return '${_title.text}${_note.text}'.trim().isNotEmpty;
+    return _title.text != task.title ||
+        _note.text != task.note ||
+        _date != task.date ||
+        _time != task.time;
+  }
+
+  Future<void> _close() async {
+    if (_hasChanges && !await _askToDiscard()) return;
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<bool> _askToDiscard() async {
+    final question = widget.task == null
+        ? 'Discard this task?'
+        : 'Discard your changes?';
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        final colors = context.colors;
+        final style = context.text.accent;
+        return AlertDialog(
+          backgroundColor: colors.message,
+          title: Text(question, style: context.text.heading),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(
+                'Discard',
+                style: style.copyWith(color: colors.dangerText),
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text('Keep editing', style: style),
+            ),
+          ],
+        );
+      },
+    );
+    return discard ?? false;
+  }
+
   void _save() {
     final title = _title.text.trim();
     if (title.isEmpty) {
@@ -201,6 +247,23 @@ class _AddTaskScreenState extends State<AddTaskScreen>
 
   @override
   Widget build(BuildContext context) {
+    // Going back with the phone asks the same as the close key.
+    return ListenableBuilder(
+      listenable: Listenable.merge([_title, _note]),
+      builder: (context, page) => PopScope(
+        canPop: !_hasChanges,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _close();
+        },
+        child: page!,
+      ),
+      // With a messenger of its own, the Undo of the page behind this one
+      // doesn't come along and cover the save key.
+      child: ScaffoldMessenger(child: _page()),
+    );
+  }
+
+  Widget _page() {
     return Scaffold(
       body: Backdrop(
         child: SafeArea(
@@ -321,7 +384,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
             width: 50,
             height: AppGrid.touchTarget,
             child: KeyButton(
-              onTap: () => Navigator.pop(context),
+              onTap: _close,
               radius: 17,
               tooltip: 'Close',
               child: const Icon(Icons.close_rounded, size: 24),

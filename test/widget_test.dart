@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -16,12 +17,29 @@ import 'package:task_manager/providers/task_provider.dart';
 import 'package:task_manager/utils/app_version.dart';
 import 'package:task_manager/utils/date_labels.dart';
 import 'package:task_manager/utils/phone.dart';
+import 'package:task_manager/utils/update_file.dart';
 import 'package:task_manager/widgets/animated_rows.dart';
 import 'package:task_manager/widgets/app_logo.dart';
 import 'package:task_manager/widgets/dock.dart';
 import 'package:task_manager/widgets/key_button.dart';
 import 'package:task_manager/widgets/surface.dart';
 import 'package:task_manager/widgets/time_dial.dart';
+import 'package:task_manager/widgets/update_key.dart';
+
+import '../tool/make_update.dart';
+
+// A folder for the files of one test.
+Directory temporaryFolder() {
+  final folder = Directory.systemTemp.createTempSync('todos');
+  addTearDown(() {
+    try {
+      folder.deleteSync(recursive: true);
+    } on FileSystemException {
+      // Windows can still be looking for viruses in it.
+    }
+  });
+  return folder;
+}
 
 // Does what MainActivity.kt does on a real phone.
 class FakePhone {
@@ -43,6 +61,20 @@ class FakePhone {
   int backgroundQuestions = 0;
   int openedSettings = 0;
   String _reminders = '[]';
+
+  // Where it keeps the APK of the app, and the APKs that it was asked to
+  // install.
+  Directory? _files;
+  final installed = <String>[];
+  bool canInstall = true;
+
+  File get installedApk => File('${_files!.path}/base.apk');
+  Directory get updateFolder => Directory('${_files!.path}/update');
+
+  void installApp(Uint8List apk) {
+    _files = temporaryFolder();
+    installedApk.writeAsBytesSync(apk);
+  }
 
   TestDefaultBinaryMessenger get _messenger =>
       _tester.binding.defaultBinaryMessenger;
@@ -78,6 +110,13 @@ class FakePhone {
       case 'openAppSettings':
         openedSettings++;
         canGetLost = false;
+      case 'installedApk':
+        return _files == null ? null : installedApk.path;
+      case 'updateFolder':
+        return _files == null ? null : updateFolder.path;
+      case 'install':
+        if (canInstall) installed.add(call.arguments as String);
+        return canInstall;
       default:
         throw MissingPluginException(call.method);
     }
@@ -225,21 +264,30 @@ void main() {
     matching: find.text(title),
   );
 
+  // Back in the app, after a question or the settings of the phone.
+  Future<void> comeBack(WidgetTester tester) async {
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+  }
+
   const releases = 'https://github.com/Kortzyy/TaskManager/releases';
 
-  // What GitHub says about the last release.
+  // What GitHub says about the last release. The files come with their size.
   http.Response release(
     String tag, {
-    List<String> files = const ['ToDos.apk'],
+    Map<String, int> files = const {'ToDos.apk': 33375320},
   }) => http.Response(
     jsonEncode({
       'tag_name': tag,
       'html_url': '$releases/tag/$tag',
       'assets': [
-        for (final file in files)
+        for (final MapEntry(key: name, value: size) in files.entries)
           {
-            'name': file,
-            'browser_download_url': '$releases/download/$tag/$file',
+            'name': name,
+            'browser_download_url': '$releases/download/$tag/$name',
+            'size': size,
           },
       ],
     }),
@@ -676,6 +724,112 @@ void main() {
     expect(find.text('Finished tasks will show up here.'), findsOneWidget);
   });
 
+  testWidgets('the All tab starts with what is left to do', (tester) async {
+    await openApp(
+      tester,
+      tasks: [for (var i = 1; i <= 7; i++) Task(id: i, title: 'Task $i')],
+    );
+    final done = find.textContaining('Done  ');
+    await openTab(tester, 'All');
+    await tester.tap(done);
+    await tester.pumpAndSettle();
+    expect(find.text('Finished tasks will show up here.'), findsOneWidget);
+
+    await openTab(tester, 'Today');
+    await tester.tap(find.text('See 3 more'));
+    await tester.pumpAndSettle();
+    expect(find.text('Task 5'), findsOneWidget);
+
+    // A new task is there too, whichever side was open.
+    await tester.tap(done);
+    await tester.pumpAndSettle();
+    await addTask(tester, 'Read a book');
+    expect(find.text('Read a book'), findsOneWidget);
+  });
+
+  testWidgets('Undo does not get in the way of a new task', (tester) async {
+    final provider = await openApp(tester);
+    provider
+      ..addTask('First')
+      ..addTask('Second');
+    await openTab(tester, 'All');
+    await tester.tap(find.byTooltip('Delete "First"'));
+    await tester.pumpAndSettle();
+    expect(find.text('Undo'), findsOneWidget);
+
+    await addTask(tester, 'Third');
+    expect(provider.tasks.map((t) => t.title), ['Second', 'Third']);
+  });
+
+  testWidgets('asks before it throws away what you have typed', (tester) async {
+    final provider = await openApp(tester);
+    Future<void> goBack() async {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+
+    // Without any words, there is nothing to ask.
+    await tester.tap(find.byTooltip('Add task'));
+    await tester.pumpAndSettle();
+    await tester.enterText(field('Title'), ' ');
+    await goBack();
+    expect(find.text('New task'), findsNothing);
+
+    await tester.tap(find.byTooltip('Add task'));
+    await tester.pumpAndSettle();
+    await tester.enterText(field('Note'), 'Milk');
+    await tester.pumpAndSettle();
+    await goBack();
+    expect(find.text('Discard this task?'), findsOneWidget);
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(textIn(tester, 'Note'), 'Milk');
+    await tester.enterText(field('Title'), 'Groceries');
+    await tester.tap(find.text('Save task'));
+    await tester.pumpAndSettle();
+    expect(provider.tasks.single.note, 'Milk');
+
+    // The same goes for the changes to a task, such as another day.
+    final edit = find.byTooltip('Edit "Groceries"');
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    await goBack();
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Tomorrow'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('Discard your changes?'), findsOneWidget);
+    // Going back once more only closes the question.
+    await goBack();
+    expect(find.text('Edit task'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit task'), findsNothing);
+    expect(provider.tasks.single.date, DateUtils.dateOnly(DateTime.now()));
+  });
+
+  testWidgets('a day that is many years ahead can be changed', (tester) async {
+    final year = DateTime.now().year + 7;
+    final provider = await openApp(
+      tester,
+      tasks: [Task(id: 1, title: 'Passport', date: DateTime(year, 5, 10))],
+    );
+    await tester.tap(find.byTooltip('Edit "Passport"'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel(RegExp('pick another date')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('20'));
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(provider.tasks.single.date, DateTime(year, 5, 20));
+  });
+
   testWidgets('a task added from the Week tab uses the day that is open', (
     tester,
   ) async {
@@ -923,7 +1077,7 @@ void main() {
       await tester.ensureVisible(update);
       await tester.pumpAndSettle();
       await checkForUpdates(tester, (_) async => release('v99.0.0'));
-      expect(find.text('Download version 99.0.0'), findsOneWidget);
+      expect(find.text('Update to version 99.0.0'), findsOneWidget);
       await openTab(tester, 'Week');
       await tester.tap(find.byTooltip('Notifications'));
       await tester.pumpAndSettle();
@@ -945,7 +1099,9 @@ void main() {
     });
   }
 
-  testWidgets('a newer version can be downloaded', (tester) async {
+  testWidgets('without an update file, the browser gets the newer version', (
+    tester,
+  ) async {
     final phone = FakePhone(tester);
     await openApp(tester, size: const Size(360, 800), animations: true);
     final felt = recordHaptics(tester);
@@ -966,15 +1122,219 @@ void main() {
     expect(felt.last, 'successNotification');
     expect(phone.openedLinks, isEmpty);
 
-    final download = find.text('Download version 99.0.0');
-    expect(tester.getSize(download).height, lessThan(30), reason: 'one line');
-    await tester.tap(download);
+    final update = find.text('Update to version 99.0.0');
+    expect(tester.getSize(update).height, lessThan(30), reason: 'one line');
+    await tester.tap(update);
     await tester.pumpAndSettle();
     expect(phone.openedLinks, ['$releases/download/v99.0.0/ToDos.apk']);
     expect(
       find.text('Open the downloaded file to install it.'),
       findsOneWidget,
     );
+  });
+
+  // Two versions of an app. Not much of the second one is new.
+  final random = math.Random(1);
+  Uint8List someBytes(int count) =>
+      Uint8List.fromList([for (var i = 0; i < count; i++) random.nextInt(256)]);
+  final oldApp = someBytes(300000);
+  final newApp = Uint8List.fromList([
+    ...oldApp.sublist(0, 90000),
+    ...someBytes(120000),
+    ...oldApp.sublist(100000),
+  ]);
+  final smallUpdate = makeUpdate(oldApp, newApp);
+  final wholeApp = makeUpdate(Uint8List(0), newApp);
+
+  http.StreamedResponse download(Uint8List file) => http.StreamedResponse(
+    Stream.fromIterable([
+      for (var i = 0; i < file.length; i += 10000)
+        file.sublist(i, math.min(i + 10000, file.length)),
+    ]),
+    200,
+  );
+
+  // A release with these files. Every download can get another answer.
+  MockClient server(
+    Map<String, Uint8List> files, {
+    http.StreamedResponse Function(Uint8List file)? answer,
+  }) => MockClient.streaming((request, _) async {
+    final path = request.url.path;
+    if (!path.endsWith('/latest')) {
+      return (answer ?? download)(files[path.split('/').last]!);
+    }
+    final sizes = files.map((name, file) => MapEntry(name, file.length));
+    final body = release('v99.0.0', files: {'ToDos.apk': 1, ...sizes});
+    return http.StreamedResponse(Stream.value(body.bodyBytes), 200);
+  });
+
+  // Files need real time to get on the phone, which a test only has in between.
+  Future<void> waitFor(WidgetTester tester, Finder target) async {
+    final waiting = Stopwatch()..start();
+    while (target.evaluate().isEmpty && waiting.elapsed.inSeconds < 20) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump();
+    }
+    expect(target, findsOneWidget);
+    await tester.pumpAndSettle();
+  }
+
+  // An app that GitHub has built, with the More tab open.
+  Future<FakePhone> openInstalledApp(WidgetTester tester) async {
+    final phone = FakePhone(tester)..installApp(oldApp);
+    isFromGitHub = true;
+    addTearDown(() => isFromGitHub = false);
+    await openApp(tester, size: const Size(360, 800), animations: true);
+    await comeBack(tester);
+    await openTab(tester, 'More');
+    return phone;
+  }
+
+  final updateKey = find.text('Update to version 99.0.0');
+  final installKey = find.text('Install version 99.0.0');
+  const smallOffer = 'Only what has changed: 0.1\u00A0MB.';
+  const wholeOffer = 'The whole app this time: 0.4\u00A0MB.';
+
+  testWidgets('the app updates itself with only what has changed', (
+    tester,
+  ) async {
+    final phone = await openInstalledApp(tester);
+    final felt = recordHaptics(tester);
+    await http.runWithClient(
+      () async {
+        await tester.tap(find.text('Check for updates'));
+        await waitFor(tester, updateKey);
+        expect(find.text(smallOffer), findsOneWidget);
+        // Nothing moves while the line with the progress is there.
+        final place = tester.getRect(find.byType(UpdateKey));
+
+        await tester.tap(updateKey);
+        await tester.pump();
+        expect(find.text('Updating…'), findsOneWidget);
+        expect(find.text('0.0 of 0.1\u00A0MB'), findsOneWidget);
+        expect(tester.getRect(find.byType(UpdateKey)), place);
+        // One more tap doesn't start it again.
+        await tester.tap(find.text('Updating…'));
+        await waitFor(tester, installKey);
+      },
+      () =>
+          server({updateFrom(appVersion): smallUpdate, wholeUpdate: wholeApp}),
+    );
+    // The phone asks right away if it may install the new version.
+    final apk = File(phone.installed.single);
+    expect(apk.readAsBytesSync(), newApp);
+    expect(phone.updateFolder.listSync(), hasLength(1));
+    expect(felt.last, 'successNotification');
+    expect(phone.openedLinks, isEmpty);
+
+    // After a no, the key can ask again without another download.
+    await tester.tap(installKey);
+    await tester.pumpAndSettle();
+    expect(phone.installed, [apk.path, apk.path]);
+  });
+
+  testWidgets('takes the whole app when the small update does not fit', (
+    tester,
+  ) async {
+    final phone = await openInstalledApp(tester);
+    phone.installedApk.writeAsBytesSync(someBytes(300000));
+    await http.runWithClient(
+      () async {
+        await tester.tap(find.text('Check for updates'));
+        await waitFor(tester, find.text(smallOffer));
+        await tester.tap(updateKey);
+        // It says how much that is, and waits for another tap.
+        await waitFor(tester, find.text(wholeOffer));
+        expect(phone.installed, isEmpty);
+        await tester.tap(updateKey);
+        await waitFor(tester, installKey);
+      },
+      () =>
+          server({updateFrom(appVersion): smallUpdate, wholeUpdate: wholeApp}),
+    );
+    expect(File(phone.installed.single).readAsBytesSync(), newApp);
+  });
+
+  testWidgets('an app from a computer starts with the whole app', (
+    tester,
+  ) async {
+    final phone = await openInstalledApp(tester);
+    isFromGitHub = false;
+    await http.runWithClient(
+      () async {
+        await tester.tap(find.text('Check for updates'));
+        await waitFor(tester, find.text(wholeOffer));
+        // While you are in another app, the phone can't ask anything.
+        await tester.tap(updateKey);
+        await tester.pump();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        await waitFor(tester, installKey);
+        expect(find.text('It is ready to install.'), findsOneWidget);
+        expect(phone.installed, isEmpty);
+      },
+      () =>
+          server({updateFrom(appVersion): smallUpdate, wholeUpdate: wholeApp}),
+    );
+
+    // Android can close the app when you allow it to install others. Then the
+    // new version is still there.
+    await tester.pumpWidget(const SizedBox());
+    await openApp(tester);
+    await openTab(tester, 'More');
+    await http.runWithClient(() async {
+      await tester.tap(find.text('Check for updates'));
+      await waitFor(tester, installKey);
+    }, () => server({wholeUpdate: wholeApp}));
+    await tester.tap(installKey);
+    await tester.pumpAndSettle();
+    expect(File(phone.installed.single).readAsBytesSync(), newApp);
+
+    // Without a way to install it, the browser is left.
+    phone.canInstall = false;
+    await tester.tap(installKey);
+    await tester.pumpAndSettle();
+    await tester.tap(updateKey);
+    await tester.pumpAndSettle();
+    expect(phone.openedLinks, ['$releases/download/v99.0.0/ToDos.apk']);
+  });
+
+  testWidgets('an update can be tried again after a bad connection', (
+    tester,
+  ) async {
+    final phone = await openInstalledApp(tester);
+    // What happens to one download after the other.
+    final answers = <http.StreamedResponse Function(Uint8List file)>[
+      (_) => throw const SocketException('No route'),
+      (_) => http.StreamedResponse(const Stream.empty(), 404),
+      (file) => download(file.sublist(0, 20000)),
+      download,
+    ];
+    await http.runWithClient(
+      () async {
+        await tester.tap(find.text('Check for updates'));
+        await waitFor(tester, updateKey);
+        for (var i = 1; i <= 3; i++) {
+          await tester.tap(updateKey);
+          await tester.pump();
+          await waitFor(
+            tester,
+            find.text('Check your internet and try again.'),
+          );
+          expect(answers, hasLength(4 - i));
+          expect(phone.updateFolder.listSync(), isEmpty);
+        }
+        await tester.tap(updateKey);
+        await waitFor(tester, installKey);
+      },
+      () => server({
+        wholeUpdate: wholeApp,
+      }, answer: (file) => answers.removeAt(0)(file)),
+    );
+    expect(File(phone.installed.single).readAsBytesSync(), newApp);
   });
 
   testWidgets('says so when the app is up to date', (tester) async {
@@ -1019,7 +1379,7 @@ void main() {
     expect(find.text('Check your internet and try again.'), findsOneWidget);
 
     await checkForUpdates(tester, (_) async => release('v99.0.0'));
-    expect(find.text('Download version 99.0.0'), findsOneWidget);
+    expect(find.text('Update to version 99.0.0'), findsOneWidget);
   });
 
   testWidgets('opens the page of the releases when GitHub does not answer', (
@@ -1062,9 +1422,9 @@ void main() {
     // Without exactly one APK, the page of the release shows what there is.
     await checkForUpdates(
       tester,
-      (_) async => release('v99.0.0', files: const []),
+      (_) async => release('v99.0.0', files: const {}),
     );
-    await tester.tap(find.text('Download version 99.0.0'));
+    await tester.tap(find.text('Update to version 99.0.0'));
     await tester.pumpAndSettle();
     expect(copied, '$releases/tag/v99.0.0');
     expect(find.text('Link copied. Paste it in your browser.'), findsOneWidget);
@@ -1171,14 +1531,6 @@ void main() {
     expect(find.text(dueAtMidnight), findsOneWidget);
   });
 
-  // Back in the app, after a question or the settings of the phone.
-  Future<void> comeBack(WidgetTester tester) async {
-    tester.binding
-      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
-      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpAndSettle();
-  }
-
   testWidgets('asks for notifications when there is something to remind of', (
     tester,
   ) async {
@@ -1276,6 +1628,8 @@ void main() {
       await openPage();
       await tester.enterText(field('Title'), 'Something else');
       await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
       await tester.pumpAndSettle();
       expect(find.text('Groceries'), findsOneWidget, reason: place);
     }
@@ -1558,6 +1912,72 @@ void main() {
       multiLine: true,
     ).firstMatch(File('pubspec.yaml').readAsStringSync())!;
     expect(version[1], appVersion);
+  });
+
+  test('an update makes the same file as the new version', () async {
+    final folder = temporaryFolder();
+    File file(String name) => File('${folder.path}/$name');
+
+    Future<Uint8List> apply(Uint8List update, Uint8List to) async {
+      file('update').writeAsBytesSync(update);
+      file('old').writeAsBytesSync(to);
+      await applyUpdate(
+        oldApk: file('old').path,
+        update: file('update').path,
+        newApk: file('new').path,
+      );
+      return file('new').readAsBytesSync();
+    }
+
+    // In code that moves, the bytes that point to other code change all over.
+    final code = Uint8List.fromList(oldApp);
+    for (var i = 0; i < code.length; i += 40) {
+      code[i] += 3;
+    }
+    for (final (name, now) in [
+      ('the same', oldApp),
+      ('nothing', Uint8List(0)),
+      ('something new', someBytes(5000)),
+      ('something more', newApp),
+      ('something less', oldApp.sublist(70000, 200000)),
+      (
+        'another order',
+        Uint8List.fromList([...oldApp.sublist(99999), ...oldApp.take(99999)]),
+      ),
+      ('other addresses', code),
+      ('zeros', Uint8List(100000)),
+    ]) {
+      expect(await apply(makeUpdate(oldApp, now), oldApp), now, reason: name);
+      final whole = makeUpdate(Uint8List(0), now);
+      expect(await apply(whole, oldApp), now, reason: name);
+    }
+    expect(smallUpdate.length, lessThan(121000));
+    expect(makeUpdate(oldApp, code).length, lessThan(1000));
+
+    // Anything else would give an app that the phone can't install.
+    await expectLater(
+      apply(smallUpdate, someBytes(oldApp.length)),
+      throwsFormatException,
+    );
+    await expectLater(
+      apply(smallUpdate, oldApp.sublist(5)),
+      throwsFormatException,
+    );
+    for (final length in [0, 30, 60, smallUpdate.length ~/ 2]) {
+      await expectLater(
+        apply(smallUpdate.sublist(0, length), oldApp),
+        throwsFormatException,
+        reason: '$length bytes',
+      );
+    }
+    for (final i in [0, 35, 45, smallUpdate.length - 200]) {
+      final damaged = Uint8List.fromList(smallUpdate)..[i] ^= 0xFF;
+      await expectLater(
+        apply(damaged, oldApp),
+        throwsFormatException,
+        reason: 'byte $i',
+      );
+    }
   });
 
   test('versions are compared by their numbers', () {

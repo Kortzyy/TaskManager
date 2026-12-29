@@ -2,12 +2,17 @@
 // pubspec.yaml. The second number goes up when a patch adds something, and the
 // third one when it only fixes something.
 //
-// To see the download button, let the app think that it is an older version:
+// To see the update button, let the app think that it is an older version:
 // flutter run --dart-define=APP_VERSION=1.0.0
 const appVersion = String.fromEnvironment(
   'APP_VERSION',
-  defaultValue: '1.15.3',
+  defaultValue: '1.16.0',
 );
+
+// Whether GitHub has built this app. Then it is exactly the same as the one in
+// the release, so a small update fits on it. It would be a constant if the tests
+// didn't have to change it.
+bool isFromGitHub = const bool.fromEnvironment('FROM_GITHUB');
 
 // The version in the tag of a release, always with three numbers: 1.14.0 for
 // v1.14.0, and also for v1.14.

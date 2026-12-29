@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'app_version.dart';
+import 'update_file.dart';
 
 const _repository = 'Kortzyy/TaskManager';
 
@@ -20,10 +21,25 @@ class UpToDate extends UpdateResult {
 }
 
 class UpdateAvailable extends UpdateResult {
-  const UpdateAvailable(this.version, this.link);
+  const UpdateAvailable(this.version, this.link, [this.files = const []]);
 
   final String version;
+
+  // Where the browser can get it.
   final Uri link;
+
+  // What the app can download to update itself, the smallest first.
+  final List<UpdateFile> files;
+}
+
+class UpdateFile {
+  const UpdateFile(this.link, this.size, {this.isWholeApp = false});
+
+  final Uri link;
+  final int size;
+
+  // Whether it has the whole app in it, instead of only what has changed.
+  final bool isWholeApp;
 }
 
 class NoConnection extends UpdateResult {
@@ -66,23 +82,35 @@ UpdateResult _compare(String body) {
     if (jsonDecode(body) case {
       'tag_name': final String tag,
       'html_url': final String page,
-      'assets': final List<Object?> files,
+      'assets': final List<Object?> assets,
     }) {
       final version = versionIn(tag);
       if (!isNewer(version, appVersion)) return const UpToDate();
 
-      final apks = [
-        for (final file in files)
-          if (file case {
+      final files = {
+        for (final asset in assets)
+          if (asset case {
             'name': final String name,
             'browser_download_url': final String link,
-          } when name.endsWith('.apk'))
-            link,
-      ];
-      // The page shows what there is if there isn't exactly one file to choose.
-      final isDirect =
-          defaultTargetPlatform == TargetPlatform.android && apks.length == 1;
-      return UpdateAvailable(version, Uri.parse(isDirect ? apks.single : page));
+            'size': final int size,
+          })
+            name: UpdateFile(
+              Uri.parse(link),
+              size,
+              isWholeApp: name == wholeUpdate,
+            ),
+      };
+      // In a browser, this is not an app that a phone can update.
+      if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+        return UpdateAvailable(version, Uri.parse(page));
+      }
+      final apks = files.keys.where((name) => name.endsWith('.apk'));
+      return UpdateAvailable(
+        version,
+        // The page shows what there is if there isn't exactly one app to choose.
+        apks.length == 1 ? files[apks.single]!.link : Uri.parse(page),
+        [if (isFromGitHub) ?files[updateFrom(appVersion)], ?files[wholeUpdate]],
+      );
     }
   } on FormatException {
     // Not an answer that the app understands.

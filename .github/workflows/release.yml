@@ -1,6 +1,8 @@
 # Publishes the app by itself. After a push to main with a new version, this
 # runs the tests, builds the APK, and puts it in a release, where the app finds
-# it with "Check for updates". A push with the same version publishes nothing.
+# it with "Check for updates". The app itself downloads only what has changed, so
+# this also makes the files for that. A push with the same version publishes
+# nothing.
 name: Release
 
 on:
@@ -83,9 +85,13 @@ jobs:
       - name: Run the tests
         run: flutter test
 
+      # Only for the chips that phones have. Without the one for emulators, the
+      # app is a third smaller. FROM_GITHUB tells the app that a small update fits
+      # on it.
       - name: Build the APK
         run: |
-          flutter build apk --release
+          flutter build apk --release --target-platform android-arm,android-arm64 \
+            --dart-define=FROM_GITHUB=true
           cp build/app/outputs/flutter-apk/app-release.apk ToDos.apk
 
       - name: Check the signature
@@ -99,11 +105,26 @@ jobs:
             exit 1
           fi
 
+      # One update for each of the last five versions, with only what has changed
+      # since then, and one with the whole app for all the others.
+      - name: Make the updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '
+            map(select((.draft | not) and any(.assets[]; .name == "whole-app.update")))
+            | .[:5][].tag_name')
+          mkdir earlier
+          for tag in $tags; do
+            gh release download "$tag" --pattern ToDos.apk --output "earlier/${tag#v}.apk"
+          done
+          dart run tool/make_update.dart ToDos.apk earlier updates
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.check.outputs.version }}
         run: |
           sed "s/{version}/$VERSION/g" docs/release-notes.md |
-            gh release create "v$VERSION" ToDos.apk --latest \
+            gh release create "v$VERSION" ToDos.apk updates/* --latest \
               --target "$GITHUB_SHA" --title "ToDos $VERSION" --notes-file -

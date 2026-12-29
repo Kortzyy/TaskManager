@@ -16,14 +16,15 @@ import '../widgets/spring.dart';
 class WeekScreen extends StatelessWidget {
   const WeekScreen({
     super.key,
-    required this.selectedDay,
+    required this.openDay,
     required this.onDaySelected,
   });
 
-  final DateTime selectedDay;
-  final ValueChanged<DateTime> onDaySelected;
+  // Null for today.
+  final DateTime? openDay;
+  final ValueChanged<DateTime?> onDaySelected;
 
-  Future<void> _pickDate(BuildContext context) async {
+  Future<void> _pickDate(BuildContext context, DateTime selectedDay) async {
     Haptics.press();
     final picked = await showDatePicker(
       context: context,
@@ -31,13 +32,17 @@ class WeekScreen extends StatelessWidget {
       firstDate: DateTime(selectedDay.year - 5),
       lastDate: DateTime(selectedDay.year + 5, 12, 31),
     );
-    if (picked != null) onDaySelected(picked);
+    if (picked != null) _select(picked);
   }
+
+  void _select(DateTime day) =>
+      onDaySelected(DateUtils.isSameDay(day, DateTime.now()) ? null : day);
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<TaskProvider>();
     final now = DateTime.now();
+    final selectedDay = openDay ?? DateUtils.dateOnly(now);
     final firstWeekday = MaterialLocalizations.of(context).firstDayOfWeekIndex;
     final start = startOfWeek(selectedDay, firstWeekday);
     final thisWeek = startOfWeek(now, firstWeekday);
@@ -52,12 +57,12 @@ class WeekScreen extends StatelessWidget {
               child: _WeekHeader(
                 title: weekTitle(start, thisWeek),
                 range: weekRange(start, now),
-                onPrevious: () => onDaySelected(addDays(selectedDay, -7)),
-                onNext: () => onDaySelected(addDays(selectedDay, 7)),
-                onPickDate: () => _pickDate(context),
+                onPrevious: () => _select(addDays(selectedDay, -7)),
+                onNext: () => _select(addDays(selectedDay, 7)),
+                onPickDate: () => _pickDate(context, selectedDay),
                 onToday: DateUtils.isSameDay(selectedDay, now)
                     ? null
-                    : () => onDaySelected(DateUtils.dateOnly(now)),
+                    : () => onDaySelected(null),
               ),
             ),
           ),
@@ -74,7 +79,7 @@ class WeekScreen extends StatelessWidget {
               selectedDay: selectedDay,
               now: now,
               tasksOn: provider.onDay,
-              onDaySelected: onDaySelected,
+              onDaySelected: _select,
               bottomSpace: safe.bottom + 24,
             ),
           ),

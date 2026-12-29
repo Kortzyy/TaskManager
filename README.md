@@ -9,14 +9,14 @@ A simple, modern task manager built with Flutter and Provider.
 - **Today:** a pile of cards with the next task in front. Drag across its title to cross it out, or tap the check. Tap another card to bring it to the front.
 - **Week:** how full each day is. Every block is a task: filled when it is done, outlined when it isn't, and red when it is overdue. Tap a day, or slide over the days, to see the tasks.
 - **All:** every task, grouped into pinned, overdue, today, coming up, and no date. Finished tasks have their own side. The search bar looks in titles and notes. Swipe left or tap the bin to delete a task, and tap **Undo** if you change your mind.
-- **New task:** tap **+** on Today, Week, or All, then give the task a title, with a note below it if you like. Enter goes from the title to the note, and starts a new line there. The day and time are optional too. Pull the dial to set the time in steps of 15 minutes. When you add a task from the Week tab, it starts on the day that is open there.
+- **New task:** tap **+** on Today, Week, or All, then give the task a title, with a note below it if you like. Enter goes from the title to the note, and starts a new line there. The day and time are optional too. Pull the dial to set the time in steps of 15 minutes. When you add a task from the Week tab, it starts on the day that is open there. If you go back before you save, the app asks before it throws away what you have typed.
 - **Edit and pin:** tap the pencil of a task to change anything about it. Tap its pin to keep it first on every tab until it is done.
 - **Notifications:** one day before a task is due, your phone reminds you of it, even when the app is closed. The bell in the upper right shows how many reminders are new. Tap it to see what is due within a day and what is overdue. If your phone blocks the reminders, that page helps you fix it.
-- **More:** the last tab has the light mode, what the app is, who made it, its version, and **Check for updates**. If there is a newer version, the same button downloads it.
+- **More:** the last tab has the light mode, what the app is, who made it, its version, and **Check for updates**. If there is a newer version, the same button updates the app. It downloads only what has changed, which is usually a few MB.
 
 On Android, the app saves your tasks and the light mode on the phone. On other platforms they last until you close the app, and there are no reminders outside the app.
 
-The app goes online only when you tap **Check for updates**. It asks GitHub for the last release, and sends nothing about your tasks.
+The app goes online only when you tap **Check for updates** or the button that updates it. It asks GitHub for the last release, and sends nothing about your tasks.
 
 ## Run the app
 
@@ -44,11 +44,11 @@ flutter test
 
 GitHub builds and publishes the app by itself. For every new version:
 
-1. Raise the version in two places: `version` in `pubspec.yaml`, for example `1.16.0+20`, and `appVersion` in `lib/utils/app_version.dart`, for example `1.16.0`. `flutter test` checks that they match.
+1. Raise the version in two places: `version` in `pubspec.yaml`, for example `1.17.0+21`, and `appVersion` in `lib/utils/app_version.dart`, for example `1.17.0`. `flutter test` checks that they match.
 2. Write what is new in `docs/release-notes.md`. This becomes the page of the release, with the version filled in.
 3. Push to `main`.
 
-`.github/workflows/release.yml` then runs the tests, builds `ToDos.apk`, and publishes it as the latest [release](https://github.com/Kortzyy/TaskManager/releases), where **Check for updates** finds it. You can follow it on the [Actions](https://github.com/Kortzyy/TaskManager/actions) page. If a step fails, nothing is published. A push without a new version doesn't publish anything either.
+`.github/workflows/release.yml` then runs the tests, builds `ToDos.apk`, makes the small updates for it, and publishes everything as the latest [release](https://github.com/Kortzyy/TaskManager/releases), where **Check for updates** finds it. You can follow it on the [Actions](https://github.com/Kortzyy/TaskManager/actions) page. If a step fails, nothing is published. A push without a new version doesn't publish anything either.
 
 The workflow builds with the Flutter version in `FLUTTER_VERSION`. When you upgrade Flutter on your computer, change it there too.
 
@@ -60,6 +60,21 @@ Which number to raise in a version like `1.15.3+19`:
 | 1.**15**.3 | Something new is added. The number after it starts at 0 again. |
 | 1.15.**3** | Something is only fixed or adjusted. |
 | +**19** | Every time, by one. Android refuses an update with a lower number than the installed app. |
+
+### How the app updates itself
+
+A release has these files:
+
+| File | What it is for |
+| --- | --- |
+| `ToDos.apk` | The whole app, for people who don't have it yet. It is only for real phones. On an emulator, use `flutter run`. |
+| `from-1.16.0.update` | Turns version 1.16.0 into the new one. There is a file like this for each of the last five versions, starting with 1.16.0. |
+| `whole-app.update` | The whole app, packed into half the size. It is for everyone who has another version. |
+
+`tool/make_update.dart` compares the APKs of two versions and writes down only what is different. On the phone, `applyUpdate` in `lib/utils/update_file.dart` makes the new APK out of the one that is installed, and checks that it is exactly the same as `ToDos.apk`. Then Android asks if it may install it.
+
+- **Keep the old releases.** The small updates are made from their `ToDos.apk`. If you delete one, people with that version download the whole app once.
+- **An app that you install from your computer** is not the same as the one on GitHub, even with the same version. So its first update has the whole app in it, and the ones after that are small.
 
 ### The signing key
 
@@ -74,7 +89,7 @@ To set the secret again, copy the key in PowerShell, then paste it on the [secre
 [Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\.android\debug.keystore")) | Set-Clipboard
 ```
 
-### Try the download button
+### Try the update button
 
 To see it without waiting for a newer release, let the app think that it is an older version:
 
@@ -82,11 +97,13 @@ To see it without waiting for a newer release, let the app think that it is an o
 flutter run --dart-define=APP_VERSION=1.0.0
 ```
 
+This really replaces the app on your phone with the one from the last release. Android only does that if the number after the **+** in your `pubspec.yaml` isn't higher than the one of that release.
+
 ### Google Play
 
-Google Play doesn't allow apps to update themselves from anywhere else. Before you publish there, let the button open the page of the app on Google Play instead.
+Google Play doesn't allow apps to update themselves from anywhere else. Before you publish there, let the button open the page of the app on Google Play instead, and take `REQUEST_INSTALL_PACKAGES` out of `AndroidManifest.xml`.
 
-It also has rules for two permissions in `AndroidManifest.xml` that keep the reminders on time: `USE_EXACT_ALARM` is for alarm clocks and calendars, and `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` is for apps that can't work without it. Google can ask you to replace them.
+It also has rules for two permissions in that file that keep the reminders on time: `USE_EXACT_ALARM` is for alarm clocks and calendars, and `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` is for apps that can't work without it. Google can ask you to replace them.
 
 ## Project structure
 
@@ -98,7 +115,7 @@ lib/
   screens/          Welcome, Today, Week, All, More, Notifications, and the page that
                     adds and edits tasks
   theme/            Colors and surfaces for both modes, text styles, and the alignment grid
-  utils/            Date labels, vibrations, the version, the update check, and calls to the phone
+  utils/            Date labels, vibrations, the version, the updates, and calls to the phone
   widgets/          Logo, dock, bell, add key, search field, task pile, task row, day sheet,
                     time dial, and their parts
 android/app/src/main/kotlin/
@@ -106,6 +123,7 @@ android/app/src/main/kotlin/
 assets/fonts/       Bricolage Grotesque font files
 docs/               The picture at the top of this page, and the text of a release
 test/               Widget and logic tests
+tool/               Makes the small updates of a release
 .github/workflows/  Publishes a release after a push with a new version
 ```
 
@@ -138,9 +156,9 @@ Every vibration comes from `Haptics` in `lib/utils/haptics.dart`, so the same ac
 | --- | --- |
 | `tick` | Another tab, day, or quarter of an hour goes by |
 | `press` | A key goes down, a task is pinned, or a drag has gone far enough to let go |
-| `success` | A task is finished or saved, or the update check has an answer |
+| `success` | A task is finished or saved, the update check has an answer, or an update is ready |
 | `remove` | A task is deleted |
-| `error` | The title is missing, or the update check has failed |
+| `error` | The title is missing, or the update check or an update has failed |
 
 They follow the touch feedback setting of the phone and need no permission. On Android, `success` and `error` need version 11 or newer.
 
