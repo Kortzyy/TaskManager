@@ -60,6 +60,20 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
 
+                "canBeHeldBack" -> result.success(Reminders.canBeHeldBack(this))
+
+                "askToRunInBackground" -> {
+                    askToRunInBackground()
+                    result.success(null)
+                }
+
+                "canGetLost" -> result.success(Reminders.canGetLost(this))
+
+                "openAppSettings" -> {
+                    if (openAppSettings()) Reminders.settingsOpened(this)
+                    result.success(null)
+                }
+
                 "wasOpenedByReminder" -> result.success(wasOpenedByReminder)
 
                 else -> result.notImplemented()
@@ -116,18 +130,27 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun openNotificationSettings() {
-        open(
-            if (Build.VERSION.SDK_INT >= 26) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            open(
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-            } else {
-                Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", packageName, null),
-                )
-            },
-        )
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+            )
+        } else {
+            openAppSettings()
+        }
     }
+
+    // The phone asks this with a question of its own. One that can't has a list
+    // of apps in its settings.
+    private fun askToRunInBackground() {
+        val question = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, thisApp())
+        if (!open(question)) open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+    }
+
+    private fun openAppSettings(): Boolean =
+        open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, thisApp()))
+
+    private fun thisApp() = Uri.fromParts("package", packageName, null)
 
     // Says whether that worked. A link doesn't open on a phone without a browser.
     private fun open(intent: Intent): Boolean =

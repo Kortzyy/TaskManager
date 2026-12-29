@@ -57,13 +57,21 @@ class AddTaskScreen extends StatefulWidget {
 
   // The first time that there is something to remind you of, the phone asks if
   // the app may do that. After a refusal, the page behind the bell has a key
-  // to turn the notifications on.
+  // to turn the notifications on. The time after that, it asks if the reminders
+  // may come while the app is closed. Two questions at once would be too much.
   static Future<void> _askToNotify(List<Task> tasks) async {
     final now = DateTime.now();
     final isUseful = tasks.any((task) => task.remindAt?.isAfter(now) ?? false);
-    if (!isUseful || await Phone.read('asked') != null) return;
-    await Phone.write('asked', 'yes');
-    await Phone.turnOnNotifications(orOpenSettings: false);
+    if (!isUseful) return;
+    if (await Phone.read('asked') == null) {
+      await Phone.write('asked', 'yes');
+      await Phone.turnOnNotifications(orOpenSettings: false);
+    } else if (await Phone.read('askedBackground') == null &&
+        await Phone.canNotify() == true &&
+        await Phone.canBeHeldBack() == true) {
+      await Phone.write('askedBackground', 'yes');
+      await Phone.askToRunInBackground();
+    }
   }
 
   @override

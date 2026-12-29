@@ -38,6 +38,10 @@ class FakePhone {
   final questions = <bool>[];
   bool hasBrowser = true;
   bool canNotify = true;
+  bool canBeHeldBack = false;
+  bool canGetLost = false;
+  int backgroundQuestions = 0;
+  int openedSettings = 0;
   String _reminders = '[]';
 
   TestDefaultBinaryMessenger get _messenger =>
@@ -65,6 +69,15 @@ class FakePhone {
         return canNotify;
       case 'turnOnNotifications':
         questions.add(call.arguments as bool);
+      case 'canBeHeldBack':
+        return canBeHeldBack;
+      case 'askToRunInBackground':
+        backgroundQuestions++;
+      case 'canGetLost':
+        return canGetLost;
+      case 'openAppSettings':
+        openedSettings++;
+        canGetLost = false;
       default:
         throw MissingPluginException(call.method);
     }
@@ -1158,6 +1171,14 @@ void main() {
     expect(find.text(dueAtMidnight), findsOneWidget);
   });
 
+  // Back in the app, after a question or the settings of the phone.
+  Future<void> comeBack(WidgetTester tester) async {
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('asks for notifications when there is something to remind of', (
     tester,
   ) async {
@@ -1180,11 +1201,39 @@ void main() {
     await tester.tap(find.text('Turn on'));
     expect(phone.questions, [false, true]);
     phone.canNotify = true;
-    tester.binding
-      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
-      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpAndSettle();
+    await comeBack(tester);
     expect(find.text('Notifications are off'), findsNothing);
+  });
+
+  testWidgets('asks to remind you while the app is closed', (tester) async {
+    final phone = FakePhone(tester)
+      ..canBeHeldBack = true
+      ..canGetLost = true;
+    await openApp(tester);
+    await openTab(tester, 'Week');
+    await tester.tap(find.byTooltip('Next week'));
+    await tester.pumpAndSettle();
+    // One question at a time, and each of them only once.
+    await addTask(tester, 'First');
+    expect((phone.questions.length, phone.backgroundQuestions), (1, 0));
+    await addTask(tester, 'Second');
+    await addTask(tester, 'Third');
+    expect((phone.questions.length, phone.backgroundQuestions), (1, 1));
+
+    // The page behind the bell helps with one thing after the other.
+    await tester.tap(find.byTooltip('Notifications'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reminders can come late'), findsNothing);
+    await tester.tap(find.text('Open settings'));
+    expect(phone.openedSettings, 1);
+    await comeBack(tester);
+    expect(find.text('Reminders can get lost'), findsNothing);
+
+    await tester.tap(find.text('Let them through'));
+    expect(phone.backgroundQuestions, 2);
+    phone.canBeHeldBack = false;
+    await comeBack(tester);
+    expect(find.text('Reminders can come late'), findsNothing);
   });
 
   testWidgets('a saved task can be edited', (tester) async {

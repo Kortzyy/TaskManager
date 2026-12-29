@@ -14,6 +14,7 @@
 
 | | |
 | --- | --- |
+| **Reminders** | They come on time, also when the app is closed. If your phone blocks them, the bell shows how to fix that. |
 | **Title and note** | Every task has a title, with a note below it. |
 | **Edit** | Change a task after you save it. |
 | **Pin** | Keep important tasks at the top. |

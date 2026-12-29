@@ -61,8 +61,8 @@ class NotificationsScreen extends StatefulWidget {
 class _NotificationsScreenState extends State<NotificationsScreen> {
   late final AppLifecycleListener _lifecycle;
 
-  // Null while this is not known, and where the phone has no notifications.
-  bool? _canNotify;
+  // Null while this is not known, and when the reminders can come.
+  _Problem? _problem;
 
   @override
   void initState() {
@@ -80,9 +80,50 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   Future<void> _check() async {
-    final canNotify = await Phone.canNotify();
-    if (mounted) setState(() => _canNotify = canNotify);
+    final problem = await _findProblem();
+    if (mounted) setState(() => _problem = problem);
   }
+
+  // One at a time, and the worst one first.
+  static Future<_Problem?> _findProblem() async {
+    final canNotify = await Phone.canNotify();
+    if (canNotify == null) return null;
+    if (!canNotify) return _Problem.isOff;
+    if (await Phone.canGetLost() ?? false) return _Problem.canGetLost;
+    if (await Phone.canBeHeldBack() ?? false) return _Problem.canBeHeldBack;
+    return null;
+  }
+
+  Widget _fix(_Problem problem) => switch (problem) {
+    _Problem.isOff => _Fix(
+      title: 'Notifications are off',
+      text:
+          'Turn them on, and your phone reminds you one day before a task is '
+          'due.',
+      label: 'Turn on',
+      icon: Icons.notifications_active_rounded,
+      onTap: () => Phone.turnOnNotifications(orOpenSettings: true),
+    ),
+    _Problem.canGetLost => _Fix(
+      title: 'Reminders can get lost',
+      text:
+          'Your phone can drop them when you close the app. In the settings of '
+          'ToDos, look under Permissions or Battery, and turn on Autostart or '
+          'Auto launch.',
+      label: 'Open settings',
+      icon: Icons.settings_rounded,
+      onTap: Phone.openAppSettings,
+    ),
+    _Problem.canBeHeldBack => _Fix(
+      title: 'Reminders can come late',
+      text:
+          'To save its battery, your phone can hold them back while the app is '
+          'closed.',
+      label: 'Let them through',
+      icon: Icons.battery_saver_rounded,
+      onTap: Phone.askToRunInBackground,
+    ),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -113,8 +154,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             const SizedBox(height: 16),
             AnimatedRows(
               rows: [
-                if (_canNotify == false)
-                  const PageColumn(key: ValueKey('off'), child: _TurnOn()),
+                if (_problem case final problem?)
+                  PageColumn(key: ValueKey(problem), child: _fix(problem)),
               ],
             ),
             if (tasks.isEmpty)
@@ -162,9 +203,24 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 }
 
-// Shown for as long as the phone doesn't let the app send notifications.
-class _TurnOn extends StatelessWidget {
-  const _TurnOn();
+// What can keep the reminders from coming.
+enum _Problem { isOff, canGetLost, canBeHeldBack }
+
+// Says what is wrong, with a key that helps.
+class _Fix extends StatelessWidget {
+  const _Fix({
+    required this.title,
+    required this.text,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String title;
+  final String text;
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -178,19 +234,11 @@ class _TurnOn extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Notifications are off', style: context.text.title),
+              Text(title, style: context.text.title),
               const SizedBox(height: 4),
-              Text(
-                'Turn them on, and your phone reminds you one day before a '
-                'task is due.',
-                style: context.text.caption,
-              ),
+              Text(text, style: context.text.caption),
               const SizedBox(height: 16),
-              WideKey(
-                label: 'Turn on',
-                icon: const Icon(Icons.notifications_active_rounded, size: 26),
-                onTap: () => Phone.turnOnNotifications(orOpenSettings: true),
-              ),
+              WideKey(label: label, icon: Icon(icon, size: 26), onTap: onTap),
             ],
           ),
         ),

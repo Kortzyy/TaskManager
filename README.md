@@ -11,7 +11,7 @@ A simple, modern task manager built with Flutter and Provider.
 - **All:** every task, grouped into pinned, overdue, today, coming up, and no date. Finished tasks have their own side. The search bar looks in titles and notes. Swipe left or tap the bin to delete a task, and tap **Undo** if you change your mind.
 - **New task:** tap **+** on Today, Week, or All, then give the task a title, with a note below it if you like. Enter goes from the title to the note, and starts a new line there. The day and time are optional too. Pull the dial to set the time in steps of 15 minutes. When you add a task from the Week tab, it starts on the day that is open there.
 - **Edit and pin:** tap the pencil of a task to change anything about it. Tap its pin to keep it first on every tab until it is done.
-- **Notifications:** one day before a task is due, your phone reminds you of it, even when the app is closed. The bell in the upper right shows how many reminders are new. Tap it to see what is due within a day and what is overdue.
+- **Notifications:** one day before a task is due, your phone reminds you of it, even when the app is closed. The bell in the upper right shows how many reminders are new. Tap it to see what is due within a day and what is overdue. If your phone blocks the reminders, that page helps you fix it.
 - **More:** the last tab has the light mode, what the app is, who made it, its version, and **Check for updates**. If there is a newer version, the same button downloads it.
 
 On Android, the app saves your tasks and the light mode on the phone. On other platforms they last until you close the app, and there are no reminders outside the app.
@@ -44,7 +44,7 @@ flutter test
 
 GitHub builds and publishes the app by itself. For every new version:
 
-1. Raise the version in two places: `version` in `pubspec.yaml`, for example `1.16.0+19`, and `appVersion` in `lib/utils/app_version.dart`, for example `1.16.0`. `flutter test` checks that they match.
+1. Raise the version in two places: `version` in `pubspec.yaml`, for example `1.16.0+20`, and `appVersion` in `lib/utils/app_version.dart`, for example `1.16.0`. `flutter test` checks that they match.
 2. Write what is new in `docs/release-notes.md`. This becomes the page of the release, with the version filled in.
 3. Push to `main`.
 
@@ -52,14 +52,14 @@ GitHub builds and publishes the app by itself. For every new version:
 
 The workflow builds with the Flutter version in `FLUTTER_VERSION`. When you upgrade Flutter on your computer, change it there too.
 
-Which number to raise in a version like `1.15.2+18`:
+Which number to raise in a version like `1.15.3+19`:
 
 | Number | When it goes up |
 | --- | --- |
-| **1**.15.2 | The app changes completely. The two numbers after it start at 0 again. |
-| 1.**15**.2 | Something new is added. The number after it starts at 0 again. |
-| 1.15.**2** | Something is only fixed or adjusted. |
-| +**18** | Every time, by one. Android refuses an update with a lower number than the installed app. |
+| **1**.15.3 | The app changes completely. The two numbers after it start at 0 again. |
+| 1.**15**.3 | Something new is added. The number after it starts at 0 again. |
+| 1.15.**3** | Something is only fixed or adjusted. |
+| +**19** | Every time, by one. Android refuses an update with a lower number than the installed app. |
 
 ### The signing key
 
@@ -85,6 +85,8 @@ flutter run --dart-define=APP_VERSION=1.0.0
 ### Google Play
 
 Google Play doesn't allow apps to update themselves from anywhere else. Before you publish there, let the button open the page of the app on Google Play instead.
+
+It also has rules for two permissions in `AndroidManifest.xml` that keep the reminders on time: `USE_EXACT_ALARM` is for alarm clocks and calendars, and `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` is for apps that can't work without it. Google can ask you to replace them.
 
 ## Project structure
 
@@ -157,7 +159,9 @@ They follow the touch feedback setting of the phone and need no permission. On A
 
 - **Permission:** Android asks for it when you save the first task that needs a reminder. If you refuse, the page behind the bell has a **Turn on** button.
 - **Changes:** if you move a task to another day, its reminder moves with it.
-- **Timing:** a reminder never comes early, but Android can hold it back for up to an hour to save the battery.
+- **Timing:** a reminder comes at its exact minute. Only on Android 12, the settings can forbid that, and then it can come an hour late.
+- **Battery:** a phone can hold back a closed app to save its battery. The second time that you save a task with a reminder, the phone asks to let the app run in the background. If you refuse, the page behind the bell can ask again.
+- **Autostart:** some phones, such as Xiaomi, OPPO, realme, and vivo, drop the reminders of an app that you swipe away. On those, the page behind the bell opens the settings, where you turn on **Autostart** or **Auto launch**. Any other phone shows the same after it has lost a reminder. After a **Force stop** in the settings, no phone reminds you until you open the app again.
 - **Try it:** add a task for tomorrow at a time that is a few minutes from now. Its reminder comes today, around that time.
 
 ## Credits

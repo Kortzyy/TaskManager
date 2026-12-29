@@ -9,6 +9,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import org.json.JSONArray
@@ -28,6 +30,14 @@ object Reminders {
 
     private const val CHANNEL = "reminders"
     private const val STILL_TO_COME = "still_to_come"
+    private const val CAN_GET_LOST = "can_get_lost"
+
+    // Phones of these makers drop the reminders of an app that you swipe away,
+    // until a switch in their settings lets it start by itself.
+    private val STRICT_MAKERS = setOf(
+        "xiaomi", "redmi", "poco", "oppo", "realme", "oneplus", "vivo", "iqoo",
+        "huawei", "honor", "tecno", "infinix", "itel",
+    )
 
     // A task that you have not been reminded of yet, in the words of
     // lib/providers/task_provider.dart.
@@ -56,9 +66,20 @@ object Reminders {
         }
 
         // The time of a reminder can be over because the phone has shown it, but
-        // also because the phone is a bit late.
-        val late = stillToCome(context).map { it.id }
+        // also because the phone has not called the app for it.
+        val waiting = stillToCome(context)
+        if (waiting.any { isLost(it) }) {
+            texts(context).edit().putBoolean(CAN_GET_LOST, true).apply()
+        }
+        val late = waiting.map { it.id }
         showDue(context, reminders.filter { it.remindAt > now() || it.id in late })
+    }
+
+    // A phone that was off at the time of a reminder has not lost it. It calls
+    // the app a while after it has started.
+    private fun isLost(reminder: Reminder): Boolean {
+        val phoneStarted = now() - SystemClock.elapsedRealtime()
+        return reminder.remindAt in phoneStarted..now() - DateUtils.MINUTE_IN_MILLIS
     }
 
     // Shows what has to be shown by now, and waits for the rest.
@@ -85,12 +106,31 @@ object Reminders {
         )
         if (time == null) {
             alarms.cancel(wakeUp)
+        } else if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
+            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, wakeUp)
         } else {
-            // The phone can take up to an hour longer, to save its battery. An
-            // alarm to the minute needs a permission that is meant for clocks.
+            // On Android 12, the settings can forbid alarms to the minute. This
+            // one can come an hour late, or later while the phone saves battery.
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, wakeUp)
         }
     }
+
+    // Whether the phone may hold back a closed app to save its battery.
+    fun canBeHeldBack(context: Context): Boolean =
+        !context.getSystemService(PowerManager::class.java)
+            .isIgnoringBatteryOptimizations(context.packageName)
+
+    // Whether the phone may drop the reminders of a closed app. An app can't see
+    // the switch for that. So a strict phone gets a yes until you have been to
+    // its settings, and any phone gets one after it has lost a reminder.
+    fun canGetLost(context: Context): Boolean {
+        val isStrict = listOf(Build.MANUFACTURER, Build.BRAND)
+            .any { it.lowercase(Locale.US) in STRICT_MAKERS }
+        return texts(context).getBoolean(CAN_GET_LOST, isStrict)
+    }
+
+    fun settingsOpened(context: Context) =
+        texts(context).edit().putBoolean(CAN_GET_LOST, false).apply()
 
     private fun show(context: Context, reminder: Reminder) {
         val open = PendingIntent.getActivity(
@@ -168,8 +208,8 @@ object Reminders {
 }
 
 // The phone calls this when it is time for the next reminder. It forgets that
-// time when it is switched off, so it also calls this after it has started, and
-// when its clock is changed.
+// time when it is switched off, so it also calls this after it has started, when
+// its clock is changed, and when the app may set alarms to the minute again.
 class RemindersReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = Reminders.showDue(context)
 }

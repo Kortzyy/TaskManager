@@ -30,6 +30,21 @@ abstract final class Phone {
   static Future<void> turnOnNotifications({required bool orOpenSettings}) =>
       _ask<void>('turnOnNotifications', orOpenSettings);
 
+  // Whether the phone may hold back the reminders of a closed app to save its
+  // battery. Null if there are none here.
+  static Future<bool?> canBeHeldBack() => _ask<bool>('canBeHeldBack');
+
+  // Asks to let the reminders through while the phone saves its battery.
+  static Future<void> askToRunInBackground() =>
+      _ask<void>('askToRunInBackground');
+
+  // Whether the phone may drop the reminders of an app that you swipe away,
+  // because a switch in its settings doesn't let the app start by itself.
+  static Future<bool?> canGetLost() => _ask<bool>('canGetLost');
+
+  // Opens the page of this app in the settings, where that switch is.
+  static Future<void> openAppSettings() => _ask<void>('openAppSettings');
+
   // Whether the app was started by a tap on a reminder.
   static Future<bool> wasOpenedByReminder() async =>
       await _ask<bool>('wasOpenedByReminder') ?? false;
