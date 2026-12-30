@@ -14,6 +14,13 @@ enum TaskGroup {
   final String label;
 }
 
+// "no tasks", "1 task", or "12 tasks".
+String countOfTasks(int count) => switch (count) {
+  0 => 'no tasks',
+  1 => '1 task',
+  _ => '$count tasks',
+};
+
 // A single to-do item. The title is one line, and the note has room for the
 // rest. The date and time are optional, and a time only means something together
 // with a date.
@@ -120,12 +127,13 @@ class Task {
       b.dueSoonAt!.compareTo(a.dueSoonAt!);
 
   Task copyWith({
+    int? id,
     bool? isPinned,
     bool? isDone,
     bool? remindsOnDay,
     bool? isReminderSeen,
   }) => Task(
-    id: id,
+    id: id ?? this.id,
     title: title,
     note: note,
     date: date,

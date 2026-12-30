@@ -224,17 +224,13 @@ class _Day extends StatelessWidget {
     final isPast = fromToday < 0;
     final colors = context.colors;
     final text = context.text;
-    final count = switch (tasks.length) {
-      0 => 'no tasks',
-      1 => '1 task',
-      final n => '$n tasks',
-    };
-
     return Semantics(
       container: true,
       button: true,
       selected: isOpen,
-      label: '${weekday(day)}, ${shortDate(day, now)}, $count',
+      label:
+          '${weekday(day)}, ${shortDate(day, now)}, '
+          '${countOfTasks(tasks.length)}',
       excludeSemantics: true,
       onTap: onTap,
       child: InkWell(
