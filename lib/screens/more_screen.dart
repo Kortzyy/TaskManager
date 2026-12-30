@@ -4,13 +4,16 @@ import 'package:provider/provider.dart';
 import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/haptics.dart';
+import '../utils/phone.dart';
 import '../widgets/about_app.dart';
+import '../widgets/backup_keys.dart';
 import '../widgets/bell_key.dart';
 import '../widgets/light_switch.dart';
 import '../widgets/page_column.dart';
 import '../widgets/surface.dart';
 
-// The More tab: the light mode, and everything about the app itself.
+// The More tab: the light mode, the backups, and everything about the app
+// itself.
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
 
@@ -20,18 +23,22 @@ class MoreScreen extends StatelessWidget {
       padding:
           MediaQuery.paddingOf(context) +
           const EdgeInsets.only(top: 20, bottom: 24),
-      children: const [
-        PageColumn(
+      children: [
+        const PageColumn(
           child: PageTitle(
             'More',
             leading: PageTitle.logo,
             trailing: BellKey(),
           ),
         ),
-        SizedBox(height: 16),
-        PageColumn(child: _Card(child: _LightMode())),
-        SizedBox(height: 16),
-        PageColumn(child: _Card(child: AboutApp())),
+        const SizedBox(height: 16),
+        const PageColumn(child: _Card(child: _LightMode())),
+        const SizedBox(height: 16),
+        if (Phone.isAndroid) ...const [
+          PageColumn(child: _Card(child: BackupKeys())),
+          SizedBox(height: 16),
+        ],
+        const PageColumn(child: _Card(child: AboutApp())),
       ],
     );
   }

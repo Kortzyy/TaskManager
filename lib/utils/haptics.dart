@@ -18,7 +18,8 @@ abstract final class Haptics {
   // A key goes down, or a drag has come far enough to let go.
   static void press() => HapticFeedback.lightImpact();
 
-  // A task is finished or saved, or the update check has an answer.
+  // A task is finished or saved, a backup is saved or restored, or the update
+  // check has an answer.
   static void success() => HapticFeedback.successNotification();
 
   // A task is deleted.

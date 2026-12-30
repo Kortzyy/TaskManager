@@ -19,6 +19,7 @@ import java.util.Locale
 // Does what lib/utils/phone.dart asks for.
 class MainActivity : FlutterActivity() {
     private lateinit var channel: MethodChannel
+    private val files = FileChooser(this)
 
     private var wasOpenedByReminder = false
 
@@ -58,6 +59,11 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
 
+                "saveFile" ->
+                    files.save(call.argument("name")!!, call.argument("text")!!, result)
+
+                "openFile" -> files.open(result)
+
                 "setReminders" -> {
                     Reminders.replaceAll(this, call.arguments as String)
                     result.success(null)
@@ -93,6 +99,11 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        files.onChosen(requestCode, data?.data)
     }
 
     // A tap on a reminder while the app is still open.

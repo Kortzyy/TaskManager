@@ -1,9 +1,13 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 // Everything the app asks the phone to do. MainActivity.kt does the work, so
 // only Android phones answer. Anywhere else these calls do nothing.
 abstract final class Phone {
   static const channel = MethodChannel('todos/phone');
+
+  static bool get isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   // Opens a link in the browser, and says whether that worked. It doesn't on a
   // phone without a browser.
@@ -28,6 +32,15 @@ abstract final class Phone {
       _ask<void>('write', {'name': name, 'text': text});
 
   static Future<String?> read(String name) => _ask<String>('read', name);
+
+  // Lets you choose where to keep a file outside the app, and writes a text in
+  // it. Says whether that worked. Null if you went back without choosing.
+  static Future<bool?> saveFile(String name, String text) =>
+      _ask<bool>('saveFile', {'name': name, 'text': text});
+
+  // Lets you choose a file, and reads it. Null if you went back without
+  // choosing, and empty if the phone can't read it as a text.
+  static Future<String?> openFile() => _ask<String>('openFile');
 
   // Gives the phone the tasks to remind you of. The text is a list in JSON,
   // which Reminders.kt reads.

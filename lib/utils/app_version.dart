@@ -1,12 +1,12 @@
 // The version of this app. Every patch gets a new one, here and in
-// pubspec.yaml. The second number goes up when a patch adds something, and the
-// third one when it only fixes something.
+// pubspec.yaml. The second number goes up when a new series of features starts,
+// and the third one with every patch after that.
 //
 // To see the update button, let the app think that it is an older version:
 // flutter run --dart-define=APP_VERSION=1.0.0
 const appVersion = String.fromEnvironment(
   'APP_VERSION',
-  defaultValue: '1.16.1',
+  defaultValue: '1.17.0',
 );
 
 // Whether GitHub has built this app. Then it is exactly the same as the one in

@@ -11,6 +11,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:task_manager/main.dart';
+import 'package:task_manager/models/backup.dart';
 import 'package:task_manager/models/task.dart';
 import 'package:task_manager/providers/reminders_provider.dart';
 import 'package:task_manager/providers/settings_provider.dart';
@@ -71,6 +72,12 @@ class FakePhone {
   final installed = <String>[];
   bool canInstall = true;
 
+  // The file that you choose when the app asks for one, outside the app. Without
+  // a text, you go back instead.
+  String fileName = '';
+  String? file = '';
+  bool canWriteFile = true;
+
   File get installedApk => File('${_files!.path}/base.apk');
   Directory get updateFolder => Directory('${_files!.path}/update');
 
@@ -98,6 +105,16 @@ class FakePhone {
         final {'name': String name, 'text': String text} =
             call.arguments as Map;
         texts[name] = text;
+      case 'saveFile':
+        final {'name': String name, 'text': String text} =
+            call.arguments as Map;
+        if (file == null) return null;
+        if (!canWriteFile) return false;
+        fileName = name;
+        file = text;
+        return true;
+      case 'openFile':
+        return file;
       case 'setReminders':
         _reminders = call.arguments as String;
       case 'canNotify':
@@ -243,6 +260,17 @@ void main() {
   }
 
   // A text field, by the words that it shows while it is empty.
+  Future<void> scrollTo(WidgetTester tester, String text) async {
+    await tester.ensureVisible(find.text(text, skipOffstage: false));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tapKey(WidgetTester tester, String label) async {
+    await scrollTo(tester, label);
+    await tester.tap(find.text(label));
+    await tester.pumpAndSettle();
+  }
+
   Finder field(String hint) => find.byWidgetPredicate(
     (widget) => widget is TextField && widget.decoration?.hintText == hint,
   );
@@ -318,6 +346,7 @@ void main() {
     WidgetTester tester,
     MockClientHandler answer,
   ) async {
+    await scrollTo(tester, 'Check for updates');
     await tapWithAnswer(tester, find.text('Check for updates'), answer);
     await tester.pumpAndSettle();
   }
@@ -1086,9 +1115,10 @@ void main() {
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
       await openTab(tester, 'More');
-      final update = find.text('Check for updates', skipOffstage: false);
-      await tester.ensureVisible(update);
-      await tester.pumpAndSettle();
+      await tapKey(tester, 'Save a backup');
+      await tapKey(tester, 'Restore a backup');
+      expect(find.text('Replace your tasks?'), findsOneWidget);
+      await tapKey(tester, 'Cancel');
       await checkForUpdates(tester, (_) async => release('v99.0.0'));
       expect(find.text('Update to version 99.0.0'), findsOneWidget);
       await openTab(tester, 'Week');
@@ -1208,6 +1238,7 @@ void main() {
     await openApp(tester, size: const Size(360, 800), animations: true);
     await comeBack(tester);
     await openTab(tester, 'More');
+    await scrollTo(tester, 'Check for updates');
     return phone;
   }
 
@@ -1304,6 +1335,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await openApp(tester);
     await openTab(tester, 'More');
+    await scrollTo(tester, 'Check for updates');
     await http.runWithClient(() async {
       await tester.tap(find.text('Check for updates'));
       await waitFor(tester, installKey);
@@ -1934,6 +1966,137 @@ void main() {
       expect(provider.tasks, hasLength(count), reason: text);
       provider.dispose();
     }
+  });
+
+  // Everything about the tasks, without the numbers that the app gives them.
+  List<Object?> contentOf(List<Task> tasks) =>
+      jsonDecode(jsonEncode([for (final task in tasks) task.copyWith(id: 0)]))
+          as List;
+
+  testWidgets('a backup brings the tasks to another phone', (tester) async {
+    final phone = FakePhone(tester);
+    final tasks = [
+      const Task(id: 3, title: 'Groceries', note: 'Rice\nPiña', isPinned: true),
+      Task(
+        id: 5,
+        title: 'Dentist',
+        date: addDays(today, 3),
+        time: const TimeOfDay(hour: 10, minute: 45),
+      ),
+      Task(id: 9, title: 'Laundry', date: addDays(today, 2), isDone: true),
+    ];
+    await openApp(tester, tasks: tasks);
+    final felt = recordHaptics(tester);
+    await openTab(tester, 'More');
+    expect(find.text('No backup yet.'), findsOneWidget);
+    await tapKey(tester, 'Save a backup');
+    expect(find.textContaining('Last backup: today at '), findsOneWidget);
+    expect(felt.last, 'successNotification');
+    final day = DateTime.now().toIso8601String().split('T').first;
+    expect(phone.fileName, 'todos-$day.json');
+
+    // The app remembers when that was.
+    await tester.pumpWidget(const SizedBox());
+    await openApp(tester);
+    await openTab(tester, 'More');
+    expect(find.textContaining('Last backup: today at '), findsOneWidget);
+
+    // On an empty phone, there is nothing to ask.
+    await tester.pumpWidget(const SizedBox());
+    final other = FakePhone(tester)..file = phone.file;
+    final provider = await openApp(tester);
+    await openTab(tester, 'More');
+    expect(find.text('No backup yet.'), findsOneWidget);
+    await tapKey(tester, 'Restore a backup');
+    expect(find.text('Restored 3 tasks'), findsOneWidget);
+    expect(contentOf(provider.tasks), contentOf(tasks));
+    expect(other.reminders, ['Dentist']);
+    expect(jsonDecode(other.texts['tasks']!), hasLength(3));
+  });
+
+  testWidgets('restoring asks before it replaces tasks, with undo', (
+    tester,
+  ) async {
+    final phone = FakePhone(tester);
+    final provider = await openApp(tester);
+    provider.addTask('Old', date: addDays(today, 4));
+    await openTab(tester, 'More');
+    await tapKey(tester, 'Save a backup');
+    provider
+      ..deleteTask(provider.tasks.single.id)
+      ..addTask('New')
+      ..addTask('Newer', date: addDays(today, 4));
+    await tester.pumpAndSettle();
+    final before = provider.tasks;
+
+    await tapKey(tester, 'Restore a backup');
+    expect(find.text('Replace your tasks?'), findsOneWidget);
+    expect(
+      find.textContaining(RegExp('has 1 task, saved today at .* the 2 tasks')),
+      findsOneWidget,
+    );
+    await tapKey(tester, 'Cancel');
+    expect(provider.tasks, before);
+
+    await tapKey(tester, 'Restore a backup');
+    await tapKey(tester, 'Replace');
+    expect(provider.tasks.single.title, 'Old');
+    expect(phone.reminders, ['Old']);
+    // Its number is new, because the phone can still show an old reminder.
+    expect([
+      for (final task in before) task.id,
+    ], isNot(contains(provider.tasks.single.id)));
+    provider.addTask('Newest');
+    await tapKey(tester, 'Undo');
+    expect(provider.tasks.take(2), before);
+    expect(provider.tasks.last.title, 'Newest');
+    expect(phone.reminders, ['Newer']);
+    expect(phone.texts['tasks'], jsonEncode(provider.tasks));
+  });
+
+  testWidgets('says what is wrong with a backup', (tester) async {
+    final phone = FakePhone(tester);
+    final provider = await openApp(tester);
+    final felt = recordHaptics(tester);
+    await openTab(tester, 'More');
+    await tapKey(tester, 'Save a backup');
+    expect(find.text('There are no tasks to save yet.'), findsOneWidget);
+    expect(phone.fileName, isEmpty);
+
+    provider.addTask('Groceries');
+    phone.canWriteFile = false;
+    await tapKey(tester, 'Save a backup');
+    expect(
+      find.text("Couldn't save it there. Try another place."),
+      findsOneWidget,
+    );
+    expect(felt.last, 'errorNotification');
+
+    String backupOf(List<Task> tasks, {String version = appVersion}) =>
+        Backup(tasks, savedAt: DateTime.now(), version: version).toText();
+    for (final (file, message) in [
+      ('', "That file isn't a backup of ToDos."),
+      ('\uFFFDPNG', "That file isn't a backup of ToDos."),
+      ('[]', "That file isn't a backup of ToDos."),
+      ('{"app": "Other", "tasks": []}', "That file isn't a backup of ToDos."),
+      (backupOf(const []), 'That backup has no tasks.'),
+      (
+        backupOf([dueLater], version: '99.0.0'),
+        'That backup is from version 99.0.0. Update the app first.',
+      ),
+    ]) {
+      phone.file = file;
+      await tapKey(tester, 'Restore a backup');
+      expect(find.text(message), findsOneWidget, reason: file);
+    }
+    expect(provider.tasks.single.title, 'Groceries');
+
+    // Going back without choosing a file is no mistake.
+    phone.file = null;
+    await tapKey(tester, 'Restore a backup');
+    expect(find.text('No backup yet.'), findsOneWidget);
+    await tapKey(tester, 'Save a backup');
+    expect(find.text('No backup yet.'), findsOneWidget);
   });
 
   test('what older versions have saved gets a title and a note', () {

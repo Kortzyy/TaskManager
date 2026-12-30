@@ -39,6 +39,12 @@ String relativeDay(DateTime date, DateTime now) =>
       _ => '${shortWeekday(date)}, ${shortDate(date, now)}',
     };
 
+// The same label for the middle of a sentence: "today" instead of "Today".
+String inSentence(String label) => label.replaceFirstMapped(
+  RegExp('^(Today|Tomorrow|Yesterday)'),
+  (day) => day[0]!.toLowerCase(),
+);
+
 // "Today at 9:00 AM", "Tomorrow", "No date", or "Was due yesterday".
 String dueLabel(BuildContext context, Task task, DateTime now) {
   final date = task.date;
@@ -51,15 +57,13 @@ String dueLabel(BuildContext context, Task task, DateTime now) {
     keepTogether(relativeDay(date, now)),
     if (time != null) keepTogether('at ${time.format(context)}'),
   ].join(' ');
-  if (!task.isOverdue(now)) return label;
-  return 'Was due ${label.replaceFirst('Today', 'today').replaceFirst('Yesterday', 'yesterday')}';
+  return task.isOverdue(now) ? 'Was due ${inSentence(label)}' : label;
 }
 
 // "Due tomorrow at 9:00 AM", or "Was due yesterday".
 String reminderLabel(BuildContext context, Task task, DateTime now) {
   final label = dueLabel(context, task, now);
-  if (task.isOverdue(now)) return label;
-  return 'Due ${label.replaceFirst('Today', 'today').replaceFirst('Tomorrow', 'tomorrow')}';
+  return task.isOverdue(now) ? label : 'Due ${inSentence(label)}';
 }
 
 DateTime addDays(DateTime date, int days) =>

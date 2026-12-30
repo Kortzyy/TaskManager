@@ -22,7 +22,7 @@ class TaskProvider extends ChangeNotifier {
   // The name under which the phone keeps the tasks.
   static const _name = 'tasks';
 
-  final List<Task> _tasks;
+  List<Task> _tasks;
   int _nextId;
 
   // Exposes the task list as read-only to the UI.
@@ -126,6 +126,23 @@ class TaskProvider extends ChangeNotifier {
   void restoreTask(int index, Task task) {
     _tasks.insert(index.clamp(0, _tasks.length), task);
     _changed();
+  }
+
+  // Puts the tasks of a backup in the place of all others. The answer undoes
+  // that, and keeps what you have added since.
+  VoidCallback replaceAll(List<Task> backup) {
+    final before = _tasks;
+    // The phone knows a reminder by the number of its task, so these tasks get
+    // new ones, and their reminders start again.
+    _tasks = [
+      for (final task in backup) _justSaved(task.copyWith(id: _nextId++)),
+    ];
+    final next = _nextId;
+    _changed();
+    return () {
+      _tasks = [...before, ..._tasks.where((task) => task.id >= next)];
+      _changed();
+    };
   }
 
   // Remembers that you have seen the reminders, and returns the ids of the

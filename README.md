@@ -15,13 +15,14 @@ https://github.com/user-attachments/assets/ad37a90d-0da3-4666-a2a6-401943f8340b
 - **New task:** tap **+** on Today, Week, or All, then give the task a title, with a note below it if you like. Enter goes from the title to the note, and starts a new line there. The day and time are optional too. Pull the dial to set the time in steps of 15 minutes. When you add a task from the Week tab, it starts on the day that is open there. If you go back before you save, the app asks before it throws away what you have typed.
 - **Edit and pin:** tap the pencil of a task to change anything about it. Tap its pin to keep it first on every tab until it is done.
 - **Notifications:** one day before a task is due, your phone reminds you of it, even when the app is closed. If you add it later than that, the reminder comes when it is due. The bell in the upper right shows how many reminders are new. Tap it to see what is due within a day and what is overdue. If the bell has an exclamation mark, your phone can block the reminders, and that page helps you fix it.
-- **More:** the last tab has the light mode, what the app is, who made it, its version, and **Check for updates**. If there is a newer version, the same button updates the app. It downloads only what has changed, which is usually a few MB.
+- **Backup:** on the **More** tab, **Save a backup** puts all tasks in a file. You choose where, for example in Google Drive. **Restore a backup** brings them back, also on another phone.
+- **More:** the last tab also has the light mode, what the app is, who made it, its version, and **Check for updates**. If there is a newer version, the same button updates the app. It downloads only what has changed, which is usually a few MB.
 
 ![The Today and Week screens in dark mode, and the All and New task screens in light mode](docs/preview.png)
 
-On Android, the app saves your tasks and the light mode on the phone. On other platforms they last until you close the app, and there are no reminders outside the app.
+On Android, the app saves your tasks and the light mode on the phone. If you remove the app, they go with it, so save a backup first. On other platforms they last until you close the app, and there are no reminders outside the app and no backups.
 
-The app goes online only when you tap **Check for updates** or the button that updates it. It asks GitHub for the last release, and sends nothing about your tasks.
+The app goes online only when you tap **Check for updates** or the button that updates it. It asks GitHub for the last release, and sends nothing about your tasks. A backup goes only to the place that you choose.
 
 ## Run the app
 
@@ -49,7 +50,7 @@ flutter test
 
 GitHub builds and publishes the app by itself. For every new version:
 
-1. Raise the version in two places: `version` in `pubspec.yaml`, for example `1.17.0+21`, and `appVersion` in `lib/utils/app_version.dart`, for example `1.17.0`. `flutter test` checks that they match.
+1. Raise the version in two places: `version` in `pubspec.yaml`, for example `1.18.0+28`, and `appVersion` in `lib/utils/app_version.dart`, for example `1.18.0`. `flutter test` checks that they match.
 2. Write what is new in `docs/release-notes.md`. This becomes the page of the release, with the version filled in.
 3. Push to `main`.
 
@@ -62,8 +63,8 @@ Which number to raise in a version like `1.15.3+19`:
 | Number | When it goes up |
 | --- | --- |
 | **1**.15.3 | The app changes completely. The two numbers after it start at 0 again. |
-| 1.**15**.3 | Something new is added. The number after it starts at 0 again. |
-| 1.15.**3** | Something is only fixed or adjusted. |
+| 1.**15**.3 | A new series of features starts. The number after it starts at 0 again. |
+| 1.15.**3** | The next feature of that series is added, or something is fixed. |
 | +**19** | Every time, by one. Android refuses an update with a lower number than the installed app. |
 
 ### How the app updates itself
@@ -115,7 +116,7 @@ It also has rules for two permissions in that file that keep the reminders on ti
 ```
 lib/
   main.dart         Starts the app and provides the tasks and settings to every screen
-  models/           Task, and the groups used by the list
+  models/           Task, the groups used by the list, and the backup
   providers/        TaskProvider holds the tasks, SettingsProvider the light mode, and
                     RemindersProvider what can block the reminders
   screens/          Welcome, Today, Week, All, More, Notifications, and the page that
@@ -125,7 +126,8 @@ lib/
   widgets/          Logo, dock, bell, add key, search field, task pile, task row, day sheet,
                     time dial, and their parts
 android/app/src/main/kotlin/
-                    The Android side of utils/phone.dart, and the reminders
+                    The Android side of utils/phone.dart, the reminders, and the files
+                    of a backup
 assets/fonts/       Bricolage Grotesque font files
 docs/               The pictures on this page, and the text of a release
 test/               Widget and logic tests
@@ -162,9 +164,9 @@ Every vibration comes from `Haptics` in `lib/utils/haptics.dart`, so the same ac
 | --- | --- |
 | `tick` | Another tab, day, or quarter of an hour goes by |
 | `press` | A key goes down, a task is pinned, or a drag has gone far enough to let go |
-| `success` | A task is finished or saved, the update check has an answer, or an update is ready |
+| `success` | A task is finished or saved, a backup is saved or restored, the update check has an answer, or an update is ready |
 | `remove` | A task is deleted |
-| `error` | The title is missing, or the update check or an update has failed |
+| `error` | The title is missing, or a backup, the update check, or an update has failed |
 
 They follow the touch feedback setting of the phone and need no permission. On Android, `success` and `error` need version 11 or newer.
 
@@ -189,6 +191,13 @@ They follow the touch feedback setting of the phone and need no permission. On A
 - **Auto launch:** the same brands can stop an app that you swipe away, and then its reminders are gone. The bell has an exclamation mark for that, and the page behind it opens the settings, where you turn on **Allow auto launch**, **Autostart**, or whatever that brand calls it. The app can't see that switch, so the mark goes away once you have been there. It comes back when the phone has stopped the app, which only Android 15 and newer can tell, or when a reminder was late.
 - **Force stop:** after a **Force stop** in the settings, no phone reminds you until you open the app again. `flutter run` does the same to the app when you end it with `q` or Ctrl+C.
 - **Try it:** add a task for today, tap **Any time**, and choose a time that is a few minutes from now. Then swipe the app away. Its reminder comes at that time.
+
+## How the backups work
+
+`Backup` in `lib/models/backup.dart` turns all tasks into one text in JSON. `FileChooser.kt` lets Android ask you for a place, and writes the text there. So the app needs no permission for files, and it only sees the one that you choose.
+
+- **Restoring:** the tasks of the backup replace all tasks in the app. If there are any, the app asks first, and **Undo** brings them back.
+- **Newer versions:** a backup says which version has made it. An older app doesn't restore it, because it would lose what it doesn't know about yet.
 
 ## Credits
 

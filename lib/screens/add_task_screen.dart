@@ -17,6 +17,7 @@ import '../widgets/day_strip.dart';
 import '../widgets/expand_route.dart';
 import '../widgets/key_button.dart';
 import '../widgets/page_column.dart';
+import '../widgets/question.dart';
 import '../widgets/surface.dart';
 import '../widgets/time_dial.dart';
 
@@ -193,36 +194,12 @@ class _AddTaskScreenState extends State<AddTaskScreen>
     if (mounted) Navigator.pop(context);
   }
 
-  Future<bool> _askToDiscard() async {
-    final question = widget.task == null
-        ? 'Discard this task?'
-        : 'Discard your changes?';
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        final colors = context.colors;
-        final style = context.text.accent;
-        return AlertDialog(
-          backgroundColor: colors.message,
-          title: Text(question, style: context.text.heading),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(
-                'Discard',
-                style: style.copyWith(color: colors.dangerText),
-              ),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text('Keep editing', style: style),
-            ),
-          ],
-        );
-      },
-    );
-    return discard ?? false;
-  }
+  Future<bool> _askToDiscard() => askBeforeLosing(
+    context,
+    widget.task == null ? 'Discard this task?' : 'Discard your changes?',
+    yes: 'Discard',
+    no: 'Keep editing',
+  );
 
   void _save() {
     final title = _title.text.trim();
