@@ -26,6 +26,7 @@ class Task {
     this.time,
     this.isPinned = false,
     this.isDone = false,
+    this.remindsOnDay = false,
     this.isReminderSeen = false,
   });
 
@@ -38,6 +39,10 @@ class Task {
   // A finished task keeps its pin for when you bring it back.
   final bool isPinned;
   final bool isDone;
+
+  // Whether the reminder comes on the day itself, because the task was saved
+  // after the moment one day before.
+  final bool remindsOnDay;
 
   // Whether you have opened the notifications since the reminder came.
   final bool isReminderSeen;
@@ -52,25 +57,32 @@ class Task {
     return DateTime(date.year, date.month, date.day, time.hour, time.minute);
   }
 
-  // The moment of the reminder: one day before the task is due. Without a time,
-  // it comes in the morning of the day before.
-  DateTime? get remindAt {
+  // One day before the task is due. Without a time, that is in the morning of
+  // the day before.
+  DateTime? get dueSoonAt => _momentBefore(days: 1);
+
+  // The moment of the reminder.
+  DateTime? get remindAt => remindsOnDay ? _momentBefore(days: 0) : dueSoonAt;
+
+  DateTime? _momentBefore({required int days}) {
     final date = this.date;
     if (date == null) return null;
     final time = this.time ?? const TimeOfDay(hour: 9, minute: 0);
     return DateTime(
       date.year,
       date.month,
-      date.day - 1,
+      date.day - days,
       time.hour,
       time.minute,
     );
   }
 
-  bool isReminded(DateTime now) {
-    final remindAt = this.remindAt;
-    return remindAt != null && !remindAt.isAfter(now);
-  }
+  bool isDueSoon(DateTime now) => _isOver(dueSoonAt, now);
+
+  bool isReminded(DateTime now) => _isOver(remindAt, now);
+
+  static bool _isOver(DateTime? moment, DateTime now) =>
+      moment != null && !moment.isAfter(now);
 
   bool isOverdue(DateTime now) => !isDone && (deadline?.isBefore(now) ?? false);
 
@@ -99,44 +111,50 @@ class Task {
     final second = b.deadline;
     if (first == null && second != null) return 1;
     if (first != null && second == null) return -1;
-    final order =
-        first == null || second == null ? 0 : first.compareTo(second);
+    final order = first == null || second == null ? 0 : first.compareTo(second);
     return order != 0 ? order : a.id.compareTo(b.id);
   }
 
-  // The newest reminder first.
-  static int byReminder(Task a, Task b) => b.remindAt!.compareTo(a.remindAt!);
+  // The order of the notifications: what became due soon last comes first.
+  static int newestFirst(Task a, Task b) =>
+      b.dueSoonAt!.compareTo(a.dueSoonAt!);
 
-  Task copyWith({bool? isPinned, bool? isDone, bool? isReminderSeen}) => Task(
-        id: id,
-        title: title,
-        note: note,
-        date: date,
-        time: time,
-        isPinned: isPinned ?? this.isPinned,
-        isDone: isDone ?? this.isDone,
-        isReminderSeen: isReminderSeen ?? this.isReminderSeen,
-      );
+  Task copyWith({
+    bool? isPinned,
+    bool? isDone,
+    bool? remindsOnDay,
+    bool? isReminderSeen,
+  }) => Task(
+    id: id,
+    title: title,
+    note: note,
+    date: date,
+    time: time,
+    isPinned: isPinned ?? this.isPinned,
+    isDone: isDone ?? this.isDone,
+    remindsOnDay: remindsOnDay ?? this.remindsOnDay,
+    isReminderSeen: isReminderSeen ?? this.isReminderSeen,
+  );
 
   // A task as it is kept on the phone. The date and the time are parts of a
   // calendar and a clock, so they stay the same in another time zone.
   Map<String, Object?> toJson() => {
-        'id': id,
-        'title': title,
-        if (note.isNotEmpty) 'note': note,
-        if (date case final date?) 'date': [date.year, date.month, date.day],
-        if (time case final time?) 'time': [time.hour, time.minute],
-        if (isPinned) 'pinned': true,
-        if (isDone) 'done': true,
-        if (isReminderSeen) 'seen': true,
-      };
+    'id': id,
+    'title': title,
+    if (note.isNotEmpty) 'note': note,
+    if (date case final date?) 'date': [date.year, date.month, date.day],
+    if (time case final time?) 'time': [time.hour, time.minute],
+    if (isPinned) 'pinned': true,
+    if (isDone) 'done': true,
+    if (remindsOnDay) 'onDay': true,
+    if (isReminderSeen) 'seen': true,
+  };
 
   // Null if this is not a task.
   static Task? fromJson(Object? json) {
-    if (json case {
-      'id': final int id,
-      'title': final String title,
-    } && final Map<String, Object?> task) {
+    if (json
+        case {'id': final int id, 'title': final String title} &&
+            final Map<String, Object?> task) {
       // Before there were notes, a title could have more than one line.
       final lines = title.split('\n');
       return Task(
@@ -147,17 +165,23 @@ class Task {
           _ => lines.skip(1).join('\n').trim(),
         },
         date: switch (task['date']) {
-          [final int year, final int month, final int day] =>
-            DateTime(year, month, day),
+          [final int year, final int month, final int day] => DateTime(
+            year,
+            month,
+            day,
+          ),
           _ => null,
         },
         time: switch (task['time']) {
-          [final int hour, final int minute] =>
-            TimeOfDay(hour: hour, minute: minute),
+          [final int hour, final int minute] => TimeOfDay(
+            hour: hour,
+            minute: minute,
+          ),
           _ => null,
         },
         isPinned: task['pinned'] == true,
         isDone: task['done'] == true,
+        remindsOnDay: task['onDay'] == true,
         isReminderSeen: task['seen'] == true,
       );
     }

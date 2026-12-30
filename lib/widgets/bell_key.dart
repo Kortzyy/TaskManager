@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../providers/reminders_provider.dart';
 import '../providers/task_provider.dart';
 import '../screens/notifications_screen.dart';
 import '../theme/app_theme.dart';
@@ -10,7 +11,8 @@ import 'expand_route.dart';
 import 'key_button.dart';
 
 // The bell in the upper right of every tab. It rings when a reminder comes, and
-// shows how many you have not seen yet.
+// shows how many you have not seen yet. An exclamation mark says that the phone
+// can block the reminders, and the page behind the bell helps with that.
 class BellKey extends StatelessWidget {
   const BellKey({super.key});
 
@@ -19,8 +21,13 @@ class BellKey extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reminded = context.watch<TaskProvider>().reminded(DateTime.now());
-    final fresh = reminded.where((task) => !task.isReminderSeen).length;
+    final fresh = context.watch<TaskProvider>().newReminders(DateTime.now());
+    final areBlocked = context.watch<RemindersProvider>().areBlocked;
+    final badge = switch (fresh) {
+      > 9 => '9+',
+      > 0 => '$fresh',
+      _ => areBlocked ? '!' : null,
+    };
 
     return SizedBox.fromSize(
       size: size,
@@ -31,14 +38,17 @@ class BellKey extends StatelessWidget {
         ),
         radius: radius,
         tooltip: 'Notifications',
-        semanticLabel: fresh == 0
-            ? 'Notifications'
-            : 'Notifications, $fresh new',
+        semanticLabel: [
+          'Notifications',
+          if (fresh > 0) '$fresh new',
+          if (areBlocked) 'your phone can block them',
+        ].join(', '),
         child: Stack(
           alignment: Alignment.center,
           children: [
             _Bell(fresh: fresh),
-            if (fresh > 0) Positioned(top: 5, right: 5, child: _Count(fresh)),
+            if (badge != null)
+              Positioned(top: 5, right: 5, child: _Badge(badge)),
           ],
         ),
       ),
@@ -128,10 +138,10 @@ class _BellPainter extends CustomPainter {
   bool shouldRepaint(_BellPainter oldDelegate) => color != oldDelegate.color;
 }
 
-class _Count extends StatelessWidget {
-  const _Count(this.count);
+class _Badge extends StatelessWidget {
+  const _Badge(this.text);
 
-  final int count;
+  final String text;
 
   @override
   Widget build(BuildContext context) {
@@ -145,7 +155,7 @@ class _Count extends StatelessWidget {
       ),
       alignment: Alignment.center,
       child: Text(
-        count > 9 ? '9+' : '$count',
+        text,
         textScaler: TextScaler.noScaling,
         style: context.text.label.copyWith(
           fontSize: 11.5,

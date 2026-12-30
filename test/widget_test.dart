@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:task_manager/main.dart';
 import 'package:task_manager/models/task.dart';
+import 'package:task_manager/providers/reminders_provider.dart';
 import 'package:task_manager/providers/settings_provider.dart';
 import 'package:task_manager/providers/task_provider.dart';
 import 'package:task_manager/utils/app_version.dart';
@@ -58,6 +59,8 @@ class FakePhone {
   bool canNotify = true;
   bool canBeHeldBack = false;
   bool canGetLost = false;
+  bool wasStopped = false;
+  String maker = 'google';
   int backgroundQuestions = 0;
   int openedSettings = 0;
   String _reminders = '[]';
@@ -107,9 +110,13 @@ class FakePhone {
         backgroundQuestions++;
       case 'canGetLost':
         return canGetLost;
+      case 'wasStopped':
+        return wasStopped;
+      case 'maker':
+        return maker;
       case 'openAppSettings':
         openedSettings++;
-        canGetLost = false;
+        canGetLost = wasStopped = false;
       case 'installedApk':
         return _files == null ? null : installedApk.path;
       case 'updateFolder':
@@ -182,6 +189,7 @@ void main() {
           ChangeNotifierProvider(
             create: (_) => SettingsProvider(isLight: isLight),
           ),
+          ChangeNotifierProvider(create: (_) => RemindersProvider()..check()),
         ],
         child: MyApp(wasOpenedByReminder: byReminder),
       ),
@@ -246,9 +254,14 @@ void main() {
     WidgetTester tester,
     String title, {
     String note = '',
+    bool hasDate = true,
   }) async {
     await tester.tap(find.byTooltip('Add task'));
     await tester.pumpAndSettle();
+    if (!hasDate) {
+      await tester.tap(find.bySemanticsLabel('No date'));
+      await tester.pumpAndSettle();
+    }
     await tester.enterText(field('Note'), note);
     await tester.enterText(field('Title'), title);
     await tester.tap(find.text('Save task'));
@@ -1042,7 +1055,7 @@ void main() {
     ('desktop window', const Size(1280, 800), 1.0),
   ]) {
     testWidgets('every screen fits on a $name', (tester) async {
-      FakePhone(tester).canNotify = false;
+      final phone = FakePhone(tester)..canNotify = false;
       final provider = await openApp(tester, size: size, textScale: scale);
       final today = DateUtils.dateOnly(DateTime.now());
       provider
@@ -1082,6 +1095,12 @@ void main() {
       await tester.tap(find.byTooltip('Notifications'));
       await tester.pumpAndSettle();
       expect(find.text('Notifications are off'), findsOneWidget);
+      phone
+        ..canNotify = true
+        ..wasStopped = true
+        ..maker = 'realme';
+      await comeBack(tester);
+      expect(find.text('Your phone stopped ToDos'), findsOneWidget);
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
       // Other weeks can have a longer title and more buttons.
@@ -1477,9 +1496,9 @@ void main() {
     final phone = FakePhone(tester);
     final provider = await openApp(tester, tasks: [dueLater, dueTomorrow]);
     // A task that you add on the day before is on the page, but isn't new.
-    provider.addTask('Just added', date: today);
+    provider.addTask('Just added', date: addDays(today, 1), time: midnight);
     await tester.pumpAndSettle();
-    expect(phone.reminders, ['Due later', 'Due tomorrow']);
+    expect(phone.reminders, ['Due later', 'Due tomorrow', 'Just added']);
 
     for (final tab in ['Today', 'Week', 'All', 'More']) {
       await openTab(tester, tab);
@@ -1487,20 +1506,21 @@ void main() {
     }
     await tester.tap(find.byTooltip('Notifications'));
     await tester.pumpAndSettle();
-    expect(find.text(dueAtMidnight), findsOneWidget);
-    expect(find.text('Due today'), findsOneWidget);
+    expect(find.text('Due tomorrow'), findsOneWidget);
+    expect(find.text('Just added'), findsOneWidget);
+    expect(find.text(dueAtMidnight), findsNWidgets(2));
     expect(find.text('Due later'), findsNothing);
     expect(find.bySemanticsLabel(RegExp('^New')), findsOneWidget);
     expect(find.text('Notifications are off'), findsNothing);
-    // The phone takes its notification away.
-    expect(phone.reminders, ['Due later']);
+    // The phone takes its notification away. The other one is still to come.
+    expect(phone.reminders, ['Due later', 'Just added']);
 
     await tester.tap(find.bySemanticsLabel('Mark "Due tomorrow" as done'));
     await tester.pumpAndSettle();
-    expect(find.text(dueAtMidnight), findsNothing);
+    expect(find.text('Due tomorrow'), findsNothing);
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
-    expect(find.text(dueAtMidnight), findsOneWidget);
+    expect(find.text('Due tomorrow'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
@@ -1536,7 +1556,7 @@ void main() {
   ) async {
     final phone = FakePhone(tester)..canNotify = false;
     await openApp(tester);
-    await addTask(tester, 'Without a date');
+    await addTask(tester, 'Without a date', hasDate: false);
     expect(phone.questions, isEmpty);
 
     await openTab(tester, 'Week');
@@ -1573,8 +1593,14 @@ void main() {
     expect((phone.questions.length, phone.backgroundQuestions), (1, 1));
 
     // The page behind the bell helps with one thing after the other.
+    expect(
+      find.bySemanticsLabel('Notifications, your phone can block them'),
+      findsOneWidget,
+    );
+    expect(find.text('!'), findsOneWidget);
     await tester.tap(find.byTooltip('Notifications'));
     await tester.pumpAndSettle();
+    expect(find.text('Reminders can get lost'), findsOneWidget);
     expect(find.text('Reminders can come late'), findsNothing);
     await tester.tap(find.text('Open settings'));
     expect(phone.openedSettings, 1);
@@ -1586,6 +1612,45 @@ void main() {
     phone.canBeHeldBack = false;
     await comeBack(tester);
     expect(find.text('Reminders can come late'), findsNothing);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('!'), findsNothing);
+  });
+
+  testWidgets('says that the phone has stopped the app', (tester) async {
+    final phone = FakePhone(tester)..maker = 'realme';
+    await openApp(tester, tasks: [dueTomorrow]);
+    expect(find.bySemanticsLabel('Notifications, 1 new'), findsOneWidget);
+
+    // It stops the app, and shows the reminder only when you open it again.
+    phone
+      ..wasStopped = true
+      ..canGetLost = true;
+    await comeBack(tester);
+    expect(
+      find.bySemanticsLabel('Notifications, 1 new, your phone can block them'),
+      findsOneWidget,
+    );
+    expect(find.text('!'), findsNothing);
+    await tester.tap(find.byTooltip('Notifications'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your phone stopped ToDos'), findsOneWidget);
+    expect(find.text('Reminders can get lost'), findsNothing);
+    // The words that this brand has in its settings.
+    expect(find.textContaining('Allow auto launch'), findsOneWidget);
+
+    // You have seen the reminder, but the phone can still stop the app.
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('!'), findsOneWidget);
+    await tester.tap(find.byTooltip('Notifications'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open settings'));
+    await comeBack(tester);
+    expect(find.text('Your phone stopped ToDos'), findsNothing);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('!'), findsNothing);
   });
 
   testWidgets('a saved task can be edited', (tester) async {
@@ -1836,7 +1901,7 @@ void main() {
         time: midnight,
       )
       ..addTask('No date')
-      ..addTask('Finished', date: today)
+      ..addTask('Finished', date: today, time: midnight)
       ..setDone(2, isDone: true)
       ..setPinned(0, isPinned: true);
     first.dispose();
@@ -1851,7 +1916,7 @@ void main() {
     expect(task.isReminderSeen, isFalse);
     expect((noDate.date, noDate.isDone), (null, false));
     expect((finished.date, finished.isDone), (today, true));
-    expect(finished.isReminderSeen, isTrue);
+    expect((finished.remindsOnDay, finished.isReminderSeen), (true, true));
 
     // A new task gets a number of its own.
     second.addTask('One more');
@@ -1904,6 +1969,36 @@ void main() {
     final task = Task(id: 0, title: '', date: DateTime(2026, 12, 31));
     expect(task.isReminded(DateTime(2026, 12, 30, 8, 59)), isFalse);
     expect(task.isReminded(DateTime(2026, 12, 30, 9)), isTrue);
+  });
+
+  test('a reminder that would be over comes on the day itself', () {
+    final tomorrow = addDays(today, 1);
+    final provider = TaskProvider()
+      ..addTask('Due tomorrow', date: tomorrow, time: midnight);
+    addTearDown(provider.dispose);
+    Task task() => provider.tasks.single;
+
+    // The moment one day before was at midnight, whatever time it is now.
+    expect(task().remindAt, tomorrow);
+    expect(task().isReminderSeen, isFalse);
+    // It is on the page behind the bell already, but nothing new has come.
+    final now = DateTime.now();
+    expect(provider.dueSoon(now), hasLength(1));
+    expect(provider.newReminders(now), 0);
+    expect(provider.seeReminders(now), isEmpty);
+    expect(provider.newReminders(tomorrow), 1);
+    expect(provider.seeReminders(tomorrow), {0});
+
+    // On another day, one day before is still possible.
+    provider.editTask(0, 'Due later', date: addDays(today, 5));
+    final (year, month, day) = (today.year, today.month, today.day);
+    expect(task().remindAt, DateTime(year, month, day + 4, 9));
+    expect(task().isReminderSeen, isFalse);
+
+    // And if the day itself is over too, there is nothing to remind you of.
+    provider.editTask(0, 'Overdue', date: today, time: midnight);
+    expect(task().isReminderSeen, isTrue);
+    expect(provider.newReminders(DateTime.now()), 0);
   });
 
   test('the version in the app is the version in pubspec.yaml', () {

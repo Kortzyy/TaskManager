@@ -14,6 +14,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.Locale
 
 // Does what lib/utils/phone.dart asks for.
 class MainActivity : FlutterActivity() {
@@ -77,6 +78,10 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "canGetLost" -> result.success(Reminders.canGetLost(this))
+
+                "wasStopped" -> result.success(Reminders.wasStoppedByPhone(this))
+
+                "maker" -> result.success(Build.MANUFACTURER.lowercase(Locale.US))
 
                 "openAppSettings" -> {
                     if (openAppSettings()) Reminders.settingsOpened(this)

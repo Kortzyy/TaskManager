@@ -16,7 +16,8 @@
 | --- | --- |
 | **Small updates** | The app now updates itself, and downloads only what has changed. |
 | **Smaller app** | 33 MB instead of 52 MB. |
-| **Reminders** | They come on time, also when the app is closed. If your phone blocks them, the bell shows how to fix that. |
+| **Reminders** | On phones that hold back a closed app, such as realme and OPPO, the app now sets them as alarms. If your phone can still block them, the bell has an exclamation mark, and shows what to change. |
+| **Tasks for today** | They have a reminder too, at the time that they are due. |
 | **Nothing gets lost** | Going back by accident no longer throws away what you have typed. The app asks first. |
 | **Fixes** | A new task is always in view after you save it, Undo no longer covers the save button, and the Week tab moves on at midnight. |
 

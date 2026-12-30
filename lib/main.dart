@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'providers/reminders_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/task_provider.dart';
 import 'screens/home_shell.dart';
@@ -17,11 +18,14 @@ Future<void> main() async {
   final settings = await SettingsProvider.load();
   final wasOpenedByReminder = await Phone.wasOpenedByReminder();
   runApp(
-    // MultiProvider wraps the entire app so every screen shares the same TaskProvider and SettingsProvider instances.
+    // MultiProvider wraps the entire app so every screen shares the same instance of each provider.
     MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (context) => tasks),
         ChangeNotifierProvider(create: (context) => settings),
+        ChangeNotifierProvider(
+          create: (context) => RemindersProvider()..check(),
+        ),
       ],
       child: MyApp(wasOpenedByReminder: wasOpenedByReminder),
     ),

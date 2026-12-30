@@ -50,9 +50,18 @@ abstract final class Phone {
   static Future<void> askToRunInBackground() =>
       _ask<void>('askToRunInBackground');
 
-  // Whether the phone may drop the reminders of an app that you swipe away,
-  // because a switch in its settings doesn't let the app start by itself.
+  // Whether the phone may stop an app that you swipe away, because a switch in
+  // its settings doesn't let the app start by itself. Then the reminders of the
+  // app are gone.
   static Future<bool?> canGetLost() => _ask<bool>('canGetLost');
+
+  // Whether the phone has done that since the app was open the last time. Only
+  // Android 15 and newer can tell.
+  static Future<bool?> wasStopped() => _ask<bool>('wasStopped');
+
+  // The maker of the phone in small letters, because that switch has another
+  // name and place on every brand.
+  static Future<String?> maker() => _ask<String>('maker');
 
   // Opens the page of this app in the settings, where that switch is.
   static Future<void> openAppSettings() => _ask<void>('openAppSettings');

@@ -1,5 +1,6 @@
 package com.example.task_manager
 
+import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -8,18 +9,22 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-// Shows a notification one day before a task is due, also when the app is
+// Shows a notification when it is time for a reminder, also when the app is
 // closed.
 //
 // The app keeps the reminders that are still to come, and asks the phone to
@@ -30,14 +35,25 @@ object Reminders {
 
     private const val CHANNEL = "reminders"
     private const val STILL_TO_COME = "still_to_come"
-    private const val CAN_GET_LOST = "can_get_lost"
+    private const val EXPECTED_AT = "expected_at"
+    private const val STARTS_OF_PHONE = "starts_of_phone"
+    private const val NEEDS_ALARM_CLOCK = "needs_alarm_clock"
+    private const val NEEDS_SETTINGS = "needs_settings"
 
-    // Phones of these makers drop the reminders of an app that you swipe away,
-    // until a switch in their settings lets it start by itself.
+    // Phones of these makers can stop an app that you swipe away, until a switch
+    // in their settings lets it start by itself. They can also delay its alarms
+    // without telling the app.
     private val STRICT_MAKERS = setOf(
         "xiaomi", "redmi", "poco", "oppo", "realme", "oneplus", "vivo", "iqoo",
         "huawei", "honor", "tecno", "infinix", "itel",
     )
+
+    private val isStrict
+        get() = listOf(Build.MANUFACTURER, Build.BRAND)
+            .any { it.lowercase(Locale.US) in STRICT_MAKERS }
+
+    // Whether you have been to the settings since the app was started.
+    private var hasOpenedSettings = false
 
     // A task that you have not been reminded of yet, in the words of
     // lib/providers/task_provider.dart.
@@ -48,9 +64,20 @@ object Reminders {
         val deadline = timeOf("deadline")
         val hasTime = json.getBoolean("hasTime")
 
+        // The notification says "Due tomorrow" or "Due today", and this is how
+        // long that is true.
+        val until = if (remindAt < deadline) deadline else midnightAfter(deadline)
+
         // There is no time zone in it, because 9:00 is 9:00 wherever you are.
         private fun timeOf(name: String): Long =
             SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).parse(json.getString(name))!!.time
+
+        private fun midnightAfter(time: Long): Long =
+            Calendar.getInstance().run {
+                timeInMillis = time
+                set(get(Calendar.YEAR), get(Calendar.MONTH), get(Calendar.DATE) + 1, 0, 0, 0)
+                timeInMillis
+            }
     }
 
     // Takes over the list of the app.
@@ -67,19 +94,8 @@ object Reminders {
 
         // The time of a reminder can be over because the phone has shown it, but
         // also because the phone has not called the app for it.
-        val waiting = stillToCome(context)
-        if (waiting.any { isLost(it) }) {
-            texts(context).edit().putBoolean(CAN_GET_LOST, true).apply()
-        }
-        val late = waiting.map { it.id }
-        showDue(context, reminders.filter { it.remindAt > now() || it.id in late })
-    }
-
-    // A phone that was off at the time of a reminder has not lost it. It calls
-    // the app a while after it has started.
-    private fun isLost(reminder: Reminder): Boolean {
-        val phoneStarted = now() - SystemClock.elapsedRealtime()
-        return reminder.remindAt in phoneStarted..now() - DateUtils.MINUTE_IN_MILLIS
+        val waiting = stillToCome(context).map { it.id }
+        showDue(context, reminders.filter { it.remindAt > now() || it.id in waiting })
     }
 
     // Shows what has to be shown by now, and waits for the rest.
@@ -87,13 +103,35 @@ object Reminders {
 
     private fun showDue(context: Context, reminders: List<Reminder>) {
         val (due, later) = reminders.partition { it.remindAt <= now() }
+        if (due.isNotEmpty() && isPhoneLate(context)) rememberDelay(context)
         // A phone that was off for a day can be too late.
-        due.filter { it.deadline > now() }.forEach { show(context, it) }
+        due.filter { it.until > now() }.forEach { show(context, it) }
 
         texts(context).edit()
             .putString(STILL_TO_COME, JSONArray(later.map { it.json }).toString())
             .apply()
         wakeUpAt(context, later.minOfOrNull { it.remindAt })
+    }
+
+    // Whether the phone should have called the app before now. This counts from
+    // the start of the phone, because its clock can be changed. A phone that was
+    // off at the time is not late.
+    private fun isPhoneLate(context: Context): Boolean {
+        val expectedAt = texts(context).getLong(EXPECTED_AT, Long.MAX_VALUE)
+        return texts(context).getInt(STARTS_OF_PHONE, 0) == startsOfPhone(context) &&
+            SystemClock.elapsedRealtime() - expectedAt > DateUtils.MINUTE_IN_MILLIS
+    }
+
+    private fun startsOfPhone(context: Context): Int =
+        Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+
+    // An alarm clock helps against delays. If the app uses that already, or if the
+    // phone has stopped the app, only the settings of the phone can help.
+    private fun rememberDelay(context: Context) {
+        val needsSettings = needsAlarmClock(context) || wasStopped(context)
+        texts(context).edit()
+            .putBoolean(if (needsSettings) NEEDS_SETTINGS else NEEDS_ALARM_CLOCK, true)
+            .apply()
     }
 
     private fun wakeUpAt(context: Context, time: Long?) {
@@ -104,16 +142,31 @@ object Reminders {
             Intent(context, RemindersReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val expected = texts(context).edit().remove(EXPECTED_AT)
         if (time == null) {
             alarms.cancel(wakeUp)
-        } else if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
-            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, wakeUp)
-        } else {
-            // On Android 12, the settings can forbid alarms to the minute. This
-            // one can come an hour late, or later while the phone saves battery.
+        } else if (Build.VERSION.SDK_INT >= 31 && !alarms.canScheduleExactAlarms()) {
+            // The settings of Android 12 can forbid alarms to the minute. This one
+            // can come an hour late, or later while the phone saves battery.
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, wakeUp)
+        } else {
+            if (needsAlarmClock(context)) {
+                // Android never moves an alarm clock. While it is set, the phone
+                // can show a small clock. A tap on that opens the app.
+                val clock = AlarmManager.AlarmClockInfo(time, openApp(context, Intent.ACTION_MAIN))
+                alarms.setAlarmClock(clock, wakeUp)
+            } else {
+                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, wakeUp)
+            }
+            expected
+                .putLong(EXPECTED_AT, SystemClock.elapsedRealtime() + time - now())
+                .putInt(STARTS_OF_PHONE, startsOfPhone(context))
         }
+        expected.apply()
     }
+
+    private fun needsAlarmClock(context: Context): Boolean =
+        isStrict || texts(context).getBoolean(NEEDS_ALARM_CLOCK, false)
 
     // Whether the phone may hold back a closed app to save its battery.
     fun canBeHeldBack(context: Context): Boolean =
@@ -123,27 +176,33 @@ object Reminders {
     // Whether the phone may drop the reminders of a closed app. An app can't see
     // the switch for that. So a strict phone gets a yes until you have been to
     // its settings, and any phone gets one after it has lost a reminder.
-    fun canGetLost(context: Context): Boolean {
-        val isStrict = listOf(Build.MANUFACTURER, Build.BRAND)
-            .any { it.lowercase(Locale.US) in STRICT_MAKERS }
-        return texts(context).getBoolean(CAN_GET_LOST, isStrict)
+    fun canGetLost(context: Context): Boolean =
+        texts(context).getBoolean(NEEDS_SETTINGS, isStrict)
+
+    // Whether that has happened to the app since it was open the last time. On a
+    // phone that isn't strict, you have stopped it yourself, and "flutter run"
+    // always does that before it starts the app.
+    fun wasStoppedByPhone(context: Context): Boolean {
+        val isDebug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        return isStrict && !isDebug && !hasOpenedSettings && wasStopped(context)
     }
 
-    fun settingsOpened(context: Context) =
-        texts(context).edit().putBoolean(CAN_GET_LOST, false).apply()
+    // Android cancels all alarms of an app that is stopped. Before version 15, it
+    // doesn't tell the app about that.
+    private fun wasStopped(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= 35 &&
+            context.getSystemService(ActivityManager::class.java)
+                .getHistoricalProcessStartReasons(1)
+                .any { it.pid == Process.myPid() && it.wasForceStopped() }
+
+    fun settingsOpened(context: Context) {
+        hasOpenedSettings = true
+        texts(context).edit().putBoolean(NEEDS_SETTINGS, false).apply()
+    }
 
     private fun show(context: Context, reminder: Reminder) {
-        val open = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java)
-                .setAction(ACTION_OPEN)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
         val notification = if (Build.VERSION.SDK_INT >= 26) {
-            // "Due tomorrow" is not true any more once the task is overdue.
-            Notification.Builder(context, CHANNEL).setTimeoutAfter(reminder.deadline - now())
+            Notification.Builder(context, CHANNEL).setTimeoutAfter(reminder.until - now())
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(context)
@@ -158,11 +217,21 @@ object Reminders {
                 .setContentTitle(reminder.title)
                 .setContentText(whenDue(context, reminder))
                 .setCategory(Notification.CATEGORY_REMINDER)
-                .setContentIntent(open)
+                .setContentIntent(openApp(context, ACTION_OPEN))
                 .setAutoCancel(true)
                 .build(),
         )
     }
+
+    private fun openApp(context: Context, action: String): PendingIntent =
+        PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java)
+                .setAction(action)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
 
     // "Due tomorrow at 9:00 AM". Without a time, a task is due by midnight at
     // the end of its day.
@@ -187,7 +256,7 @@ object Reminders {
         if (Build.VERSION.SDK_INT >= 26) {
             val channel =
                 NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH)
-            channel.description = "One day before a task is due"
+            channel.description = "Before a task is due"
             manager.createNotificationChannel(channel)
         }
         return manager

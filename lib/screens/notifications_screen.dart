@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../providers/reminders_provider.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/date_labels.dart';
@@ -16,8 +17,8 @@ import '../widgets/task_row.dart';
 import '../widgets/wide_key.dart';
 
 // The page behind the bell: the tasks that are due within a day, and the ones
-// that are overdue. A task shows up here at the moment of its reminder.
-class NotificationsScreen extends StatefulWidget {
+// that are overdue. If the phone can block the reminders, it helps with that.
+class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key, required this.fresh});
 
   static const _routeName = '/notifications';
@@ -30,6 +31,7 @@ class NotificationsScreen extends StatefulWidget {
     final navigator = Navigator.of(context);
     if (_isOpen(navigator)) return;
 
+    context.read<RemindersProvider>().check();
     final provider = context.read<TaskProvider>();
     await navigator.push(
       ExpandRoute<void>(
@@ -54,81 +56,62 @@ class NotificationsScreen extends StatefulWidget {
     return isOpen;
   }
 
-  @override
-  State<NotificationsScreen> createState() => _NotificationsScreenState();
-}
-
-class _NotificationsScreenState extends State<NotificationsScreen> {
-  late final AppLifecycleListener _lifecycle;
-
-  // Null while this is not known, and when the reminders can come.
-  _Problem? _problem;
-
-  @override
-  void initState() {
-    super.initState();
-    _check();
-    // The question for permission and the settings lie on top of the app, so the
-    // answer is known when it comes back.
-    _lifecycle = AppLifecycleListener(onResume: _check);
-  }
-
-  @override
-  void dispose() {
-    _lifecycle.dispose();
-    super.dispose();
-  }
-
-  Future<void> _check() async {
-    final problem = await _findProblem();
-    if (mounted) setState(() => _problem = problem);
-  }
-
-  // One at a time, and the worst one first.
-  static Future<_Problem?> _findProblem() async {
-    final canNotify = await Phone.canNotify();
-    if (canNotify == null) return null;
-    if (!canNotify) return _Problem.isOff;
-    if (await Phone.canGetLost() ?? false) return _Problem.canGetLost;
-    if (await Phone.canBeHeldBack() ?? false) return _Problem.canBeHeldBack;
-    return null;
-  }
-
-  Widget _fix(_Problem problem) => switch (problem) {
-    _Problem.isOff => _Fix(
+  static Widget _fix(
+    ReminderProblem problem,
+    String? maker,
+  ) => switch (problem) {
+    ReminderProblem.isOff => _Fix(
       title: 'Notifications are off',
-      text:
-          'Turn them on, and your phone reminds you one day before a task is '
-          'due.',
+      text: 'Turn them on, and your phone reminds you before a task is due.',
       label: 'Turn on',
       icon: Icons.notifications_active_rounded,
       onTap: () => Phone.turnOnNotifications(orOpenSettings: true),
     ),
-    _Problem.canGetLost => _Fix(
-      title: 'Reminders can get lost',
+    ReminderProblem.wasStopped => _Fix(
+      title: 'Your phone stopped ToDos',
       text:
-          'Your phone can drop them when you close the app. In the settings of '
-          'ToDos, look under Permissions or Battery, and turn on Autostart or '
-          'Auto launch.',
+          'It can do that when you close the app, and then no reminder '
+          'comes. ${_switchOn(maker)}',
       label: 'Open settings',
       icon: Icons.settings_rounded,
       onTap: Phone.openAppSettings,
     ),
-    _Problem.canBeHeldBack => _Fix(
+    ReminderProblem.canGetLost => _Fix(
+      title: 'Reminders can get lost',
+      text:
+          'Your phone can stop ToDos when you close it, and then no '
+          'reminder comes. ${_switchOn(maker)}',
+      label: 'Open settings',
+      icon: Icons.settings_rounded,
+      onTap: Phone.openAppSettings,
+    ),
+    ReminderProblem.canBeHeldBack => _Fix(
       title: 'Reminders can come late',
       text:
-          'To save its battery, your phone can hold them back while the app is '
-          'closed.',
+          'To save its battery, your phone can hold them back while the app '
+          'is closed.',
       label: 'Let them through',
       icon: Icons.battery_saver_rounded,
       onTap: Phone.askToRunInBackground,
     ),
   };
 
+  // The switch that lets a closed app come back has another name and place on
+  // every brand.
+  static String _switchOn(String? maker) => switch (maker) {
+    'oppo' || 'realme' || 'oneplus' =>
+      'In the settings of ToDos, tap Battery usage, and turn on Allow auto '
+          'launch and Allow background activity.',
+    _ =>
+      'In the settings of ToDos, look under Permissions or Battery, and turn '
+          'on Autostart or Auto launch.',
+  };
+
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    final tasks = context.watch<TaskProvider>().reminded(now);
+    final tasks = context.watch<TaskProvider>().dueSoon(now);
+    final reminders = context.watch<RemindersProvider>();
 
     return Scaffold(
       body: Backdrop(
@@ -154,8 +137,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             const SizedBox(height: 16),
             AnimatedRows(
               rows: [
-                if (_problem case final problem?)
-                  PageColumn(key: ValueKey(problem), child: _fix(problem)),
+                if (reminders.problem case final problem?)
+                  PageColumn(
+                    key: ValueKey(problem),
+                    child: _fix(problem, reminders.maker),
+                  ),
               ],
             ),
             if (tasks.isEmpty)
@@ -186,7 +172,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               task: task,
                               caption: reminderLabel(context, task, now),
                               isOverdue: task.isOverdue(now),
-                              isNew: widget.fresh.contains(task.id),
+                              isNew: fresh.contains(task.id),
                               hasLine: i > 0,
                               offerUndo: true,
                             ),
@@ -202,9 +188,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 }
-
-// What can keep the reminders from coming.
-enum _Problem { isOff, canGetLost, canBeHeldBack }
 
 // Says what is wrong, with a key that helps.
 class _Fix extends StatelessWidget {

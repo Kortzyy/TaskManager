@@ -38,9 +38,16 @@ class TaskProvider extends ChangeNotifier {
       _sorted((task) => DateUtils.isSameDay(task.date, day));
 
   // The tasks that are due within a day, and the ones that are overdue.
-  List<Task> reminded(DateTime now) =>
-      _tasks.where((task) => !task.isDone && task.isReminded(now)).toList()
-        ..sort(Task.byReminder);
+  List<Task> dueSoon(DateTime now) =>
+      _tasks.where((task) => !task.isDone && task.isDueSoon(now)).toList()
+        ..sort(Task.newestFirst);
+
+  // How many reminders have come that you have not seen yet.
+  int newReminders(DateTime now) => _tasks
+      .where(
+        (task) => !task.isDone && !task.isReminderSeen && task.isReminded(now),
+      )
+      .length;
 
   List<Task> _sorted(bool Function(Task task) test) =>
       _tasks.where(test).toList()..sort(Task.inOrder);
@@ -98,9 +105,13 @@ class TaskProvider extends ChangeNotifier {
     _changed();
   }
 
-  // There is nothing new about a task that you save on the day before.
-  static Task _justSaved(Task task) =>
-      task.copyWith(isReminderSeen: task.isReminded(DateTime.now()));
+  // When it is too late to remind you one day before, the reminder comes on the
+  // day itself. If that is over as well, there is nothing new to tell you.
+  static Task _justSaved(Task task) {
+    final now = DateTime.now();
+    final saved = task.copyWith(remindsOnDay: task.isDueSoon(now));
+    return saved.copyWith(isReminderSeen: saved.isReminded(now));
+  }
 
   // Removes a task and returns the position it had, so the UI can offer an undo.
   int deleteTask(int id) {

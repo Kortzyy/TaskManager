@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../providers/reminders_provider.dart';
 import '../providers/task_provider.dart';
 import '../utils/date_labels.dart';
 import '../theme/app_theme.dart';
@@ -40,6 +41,7 @@ class _HomeShellState extends State<HomeShell> {
   // Finds the add key again, because the page for a new task grows out of it.
   final _addKey = GlobalKey();
   late final _tasks = context.read<TaskProvider>();
+  late final _reminders = context.read<RemindersProvider>();
   late final AppLifecycleListener _lifecycle;
   late Timer _clock;
   int _tab = 0;
@@ -57,9 +59,14 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
-    // By the time the app is opened again, "today" can be another day. And while
-    // it is open, a reminder can come.
-    _lifecycle = AppLifecycleListener(onResume: _tasks.timePassed);
+    // By the time the app is opened again, "today" can be another day, and you
+    // can have been to the settings. And while it is open, a reminder can come.
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        _tasks.timePassed();
+        _reminders.check();
+      },
+    );
     _waitForNextMinute();
     Phone.onReminderTap(_showNotifications);
     if (widget.showsNotifications) {

@@ -14,7 +14,7 @@ https://github.com/user-attachments/assets/ad37a90d-0da3-4666-a2a6-401943f8340b
 - **All:** every task, grouped into pinned, overdue, today, coming up, and no date. Finished tasks have their own side. The search bar looks in titles and notes. Swipe left or tap the bin to delete a task, and tap **Undo** if you change your mind.
 - **New task:** tap **+** on Today, Week, or All, then give the task a title, with a note below it if you like. Enter goes from the title to the note, and starts a new line there. The day and time are optional too. Pull the dial to set the time in steps of 15 minutes. When you add a task from the Week tab, it starts on the day that is open there. If you go back before you save, the app asks before it throws away what you have typed.
 - **Edit and pin:** tap the pencil of a task to change anything about it. Tap its pin to keep it first on every tab until it is done.
-- **Notifications:** one day before a task is due, your phone reminds you of it, even when the app is closed. The bell in the upper right shows how many reminders are new. Tap it to see what is due within a day and what is overdue. If your phone blocks the reminders, that page helps you fix it.
+- **Notifications:** one day before a task is due, your phone reminds you of it, even when the app is closed. If you add it later than that, the reminder comes when it is due. The bell in the upper right shows how many reminders are new. Tap it to see what is due within a day and what is overdue. If the bell has an exclamation mark, your phone can block the reminders, and that page helps you fix it.
 - **More:** the last tab has the light mode, what the app is, who made it, its version, and **Check for updates**. If there is a newer version, the same button updates the app. It downloads only what has changed, which is usually a few MB.
 
 ![The Today and Week screens in dark mode, and the All and New task screens in light mode](docs/preview.png)
@@ -116,7 +116,8 @@ It also has rules for two permissions in that file that keep the reminders on ti
 lib/
   main.dart         Starts the app and provides the tasks and settings to every screen
   models/           Task, and the groups used by the list
-  providers/        TaskProvider holds the tasks, and SettingsProvider the light mode
+  providers/        TaskProvider holds the tasks, SettingsProvider the light mode, and
+                    RemindersProvider what can block the reminders
   screens/          Welcome, Today, Week, All, More, Notifications, and the page that
                     adds and edits tasks
   theme/            Colors and surfaces for both modes, text styles, and the alignment grid
@@ -169,7 +170,7 @@ They follow the touch feedback setting of the phone and need no permission. On A
 
 ## How the state works
 
-`MultiProvider` in `main.dart` shares one `TaskProvider` and one `SettingsProvider` with the whole app.
+`MultiProvider` in `main.dart` shares one `TaskProvider`, one `SettingsProvider`, and one `RemindersProvider` with the whole app.
 
 - Screens that show tasks call `context.watch<TaskProvider>()`, so they rebuild when the tasks change.
 - Buttons call `context.read<TaskProvider>()` to add, edit, pin, finish, delete, or restore a task without listening for changes.
@@ -178,14 +179,16 @@ They follow the touch feedback setting of the phone and need no permission. On A
 
 ## How the reminders work
 
-`Task.remindAt` is the moment of a reminder: one day before the task is due, or 9:00 AM on the day before if the task has no time. `Reminders.kt` asks Android to wake it up for the next one, shows it, and then asks for the one after that. It does the same after the phone restarts.
+`Task.remindAt` is the moment of a reminder: one day before the task is due, or 9:00 AM on the day before if the task has no time. If that moment is over when you save the task, the reminder comes on the day itself, at the time of the task or at 9:00 AM. `Reminders.kt` asks Android to wake it up for the next one, shows it, and then asks for the one after that. It does the same after the phone restarts.
 
 - **Permission:** Android asks for it when you save the first task that needs a reminder. If you refuse, the page behind the bell has a **Turn on** button.
 - **Changes:** if you move a task to another day, its reminder moves with it.
-- **Timing:** a reminder comes at its exact minute. Only on Android 12, the settings can forbid that, and then it can come an hour late.
+- **Timing:** the app asks for the exact minute. Only on Android 12, the settings can forbid that, and then a reminder can come an hour late.
+- **Alarm clock:** some phones hold back even a reminder with an exact minute, such as [OPPO](https://github.com/OpenTodoApp/OpenTodo/pull/3824) and [OnePlus](https://github.com/juev/lists/issues/207) phones with Android 16. So on the brands in `STRICT_MAKERS`, the app sets it as an alarm clock, which [Android never moves](https://developer.android.com/develop/background-work/services/alarms). It still comes as a notification, without the sound of an alarm. The phone can show a small clock in its status bar while a reminder is waiting. Any other phone gets the same after it was late once.
 - **Battery:** a phone can hold back a closed app to save its battery. The second time that you save a task with a reminder, the phone asks to let the app run in the background. If you refuse, the page behind the bell can ask again.
-- **Autostart:** some phones, such as Xiaomi, OPPO, realme, and vivo, drop the reminders of an app that you swipe away. On those, the page behind the bell opens the settings, where you turn on **Autostart** or **Auto launch**. Any other phone shows the same after it has lost a reminder. After a **Force stop** in the settings, no phone reminds you until you open the app again.
-- **Try it:** add a task for tomorrow at a time that is a few minutes from now. Its reminder comes today, around that time.
+- **Auto launch:** the same brands can stop an app that you swipe away, and then its reminders are gone. The bell has an exclamation mark for that, and the page behind it opens the settings, where you turn on **Allow auto launch**, **Autostart**, or whatever that brand calls it. The app can't see that switch, so the mark goes away once you have been there. It comes back when the phone has stopped the app, which only Android 15 and newer can tell, or when a reminder was late.
+- **Force stop:** after a **Force stop** in the settings, no phone reminds you until you open the app again. `flutter run` does the same to the app when you end it with `q` or Ctrl+C.
+- **Try it:** add a task for today, tap **Any time**, and choose a time that is a few minutes from now. Then swipe the app away. Its reminder comes at that time.
 
 ## Credits
 
