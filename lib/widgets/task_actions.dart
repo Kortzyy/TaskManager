@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../models/task.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
+import '../utils/date_labels.dart';
 import '../utils/haptics.dart';
 import 'cross_out.dart';
 import 'strike_text.dart';
@@ -40,17 +41,26 @@ class TaskGestures extends StatelessWidget {
     final provider = context.read<TaskProvider>();
     final showUndo = undoMessenger(context);
 
-    void reopen() => provider.setDone(task.id, isDone: false);
+    // One that repeats is already in the list again, so this says for when.
+    void finish() {
+      final (:next, :undo) = provider.finish(task.id);
+      if (next?.date case final date?) {
+        final day = inSentence(relativeDay(date, DateTime.now()));
+        showUndo('Done. Next: $day', undo);
+      } else if (offerUndo) {
+        showUndo('Marked as done', undo);
+      }
+    }
 
     return CrossOut(
       crossed: task.isDone,
-      onCrossed: () {
-        provider.setDone(task.id, isDone: true);
-        if (offerUndo) showUndo('Marked as done', reopen);
-      },
+      onCrossed: finish,
       onSwipedAway: canDelete ? () => deleteTask(context, task) : null,
-      builder: (context, strike, crossOut) =>
-          builder(context, strike, task.isDone ? reopen : crossOut),
+      builder: (context, strike, crossOut) => builder(
+        context,
+        strike,
+        task.isDone ? () => provider.reopen(task.id) : crossOut,
+      ),
     );
   }
 }
@@ -79,7 +89,7 @@ undoMessenger(BuildContext context) {
         persist: false,
         duration: duration,
         width: math.min(screenWidth, AppGrid.columnWidth) - AppGrid.margin * 2,
-        content: Text(message, maxLines: 1, overflow: TextOverflow.ellipsis),
+        content: Text(message, maxLines: 2, overflow: TextOverflow.ellipsis),
         action: SnackBarAction(
           label: 'Undo',
           onPressed: () {

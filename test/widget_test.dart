@@ -64,7 +64,6 @@ class FakePhone {
   String maker = 'google';
   int backgroundQuestions = 0;
   int openedSettings = 0;
-  String _reminders = '[]';
 
   // Where it keeps the APK of the app, and the APKs that it was asked to
   // install.
@@ -89,10 +88,9 @@ class FakePhone {
   TestDefaultBinaryMessenger get _messenger =>
       _tester.binding.defaultBinaryMessenger;
 
-  // The titles of the tasks that it is going to remind you of.
-  List<Object?> get reminders => [
-    for (final task in jsonDecode(_reminders) as List) (task as Map)['title'],
-  ];
+  // The titles of the tasks that it is going to remind you of. Reminders.kt
+  // finds them like this.
+  var reminders = <String>[];
 
   Future<Object?> _answer(MethodCall call) async {
     switch (call.method) {
@@ -116,7 +114,12 @@ class FakePhone {
       case 'openFile':
         return file;
       case 'setReminders':
-        _reminders = call.arguments as String;
+        reminders = [
+          for (final json in jsonDecode(texts['tasks'] ?? '[]') as List)
+            if (Task.fromJson(json) case final task?
+                when task.date != null && !task.isDone && !task.isReminderSeen)
+              task.title,
+        ];
       case 'canNotify':
         return canNotify;
       case 'turnOnNotifications':
@@ -1934,7 +1937,7 @@ void main() {
       )
       ..addTask('No date')
       ..addTask('Finished', date: today, time: midnight)
-      ..setDone(2, isDone: true)
+      ..finish(2)
       ..setPinned(0, isPinned: true);
     first.dispose();
     final saved = phone.texts['tasks'];
@@ -2097,6 +2100,225 @@ void main() {
     expect(find.text('No backup yet.'), findsOneWidget);
     await tapKey(tester, 'Save a backup');
     expect(find.text('No backup yet.'), findsOneWidget);
+  });
+
+  Task repeating(
+    Repeat repeat,
+    DateTime date, {
+    TimeOfDay? time,
+    int? monthDay,
+  }) => Task(
+    id: 4,
+    title: 'Again',
+    date: date,
+    time: time,
+    repeat: repeat,
+    monthDay: monthDay,
+    isPinned: true,
+    isReminderSeen: true,
+  );
+
+  test('a task that repeats comes back on its next date', () {
+    for (final (task, date) in [
+      (repeating(Repeat.daily, DateTime(2027, 3, 31)), DateTime(2027, 4)),
+      (repeating(Repeat.weekly, DateTime(2027, 12, 30)), DateTime(2028, 1, 6)),
+      (repeating(Repeat.monthly, DateTime(2027, 12, 5)), DateTime(2028, 1, 5)),
+      // In a shorter month, on its last day.
+      (repeating(Repeat.monthly, DateTime(2028, 1, 31)), DateTime(2028, 2, 29)),
+      (
+        repeating(Repeat.monthly, DateTime(2027, 2, 28), monthDay: 31),
+        DateTime(2027, 3, 31),
+      ),
+      (repeating(Repeat.monthly, DateTime(2027, 2, 28)), DateTime(2027, 3, 28)),
+    ]) {
+      final next = task.next!;
+      expect(next.date, date, reason: jsonEncode(task));
+      expect((next.time, next.repeat), (task.time, task.repeat));
+      expect(next.isReminderSeen, isFalse);
+    }
+    // The 31st comes back after every shorter month.
+    Task? task = repeating(Repeat.monthly, DateTime(2027, 1, 31));
+    final days = <int>[];
+    for (var i = 0; i < 12; i++) {
+      task = Task.fromJson(jsonDecode(jsonEncode(task!.next)))!;
+      days.add(task.date!.day);
+    }
+    expect(days, [28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31, 31]);
+    expect(Task(id: 1, title: 'Once', date: today).next, isNull);
+    expect(
+      const Task(id: 1, title: 'No date', repeat: Repeat.daily).next,
+      isNull,
+    );
+  });
+
+  test('the next one takes the place of a task that you have missed', () {
+    const eight = TimeOfDay(hour: 8, minute: 0);
+    final daily = repeating(Repeat.daily, DateTime(2027, 3, 1), time: eight);
+    for (final (task, now, date) in [
+      (daily, DateTime(2027, 2, 20), DateTime(2027, 3, 1)),
+      // It stays overdue for the rest of the day.
+      (daily, DateTime(2027, 3, 1, 23, 59), DateTime(2027, 3, 1)),
+      (daily, DateTime(2027, 3, 2), DateTime(2027, 3, 2)),
+      (daily, DateTime(2027, 3, 9, 20), DateTime(2027, 3, 9)),
+      // The others make way when the next reminder comes, one day before.
+      for (final (now, date) in [
+        (DateTime(2027, 3, 7, 7, 59), DateTime(2027, 3, 1)),
+        (DateTime(2027, 3, 7, 8), DateTime(2027, 3, 8)),
+        (DateTime(2027, 3, 14, 8), DateTime(2027, 3, 15)),
+      ])
+        (
+          repeating(Repeat.weekly, DateTime(2027, 3, 1), time: eight),
+          now,
+          date,
+        ),
+      (
+        repeating(Repeat.monthly, DateTime(2027, 1, 31)),
+        DateTime(2027, 2, 27, 9),
+        DateTime(2027, 2, 28),
+      ),
+      (Task(id: 1, title: 'Once', date: DateTime(2027)), DateTime(2028), null),
+    ]) {
+      final current = task.atNow(now);
+      final reason = '${jsonEncode(task)} at $now';
+      expect(current.date, date ?? task.date, reason: reason);
+      if (current.date == task.date) {
+        expect(current, same(task), reason: reason);
+      } else {
+        expect((current.id, current.isPinned), (task.id, true));
+        expect(current.isReminderSeen, isFalse);
+        expect(current.remindsOnDay, task.repeat == Repeat.daily);
+      }
+    }
+  });
+
+  testWidgets('finishing a task that repeats brings the next one', (
+    tester,
+  ) async {
+    final phone = FakePhone(tester);
+    final provider = await openApp(tester);
+    await tester.tap(find.byTooltip('Add task'));
+    await tester.pumpAndSettle();
+    await tester.enterText(field('Title'), 'Take vitamins');
+    // Without a date, there is nothing to repeat.
+    await tester.tap(find.bySemanticsLabel('No date'));
+    await tester.pumpAndSettle();
+    expect(find.text('Repeat'), findsNothing);
+    await tester.tap(find.bySemanticsLabel('Today'));
+    await tester.pumpAndSettle();
+    expect(find.text('Never'), findsNWidgets(2));
+    await tapKey(tester, 'Weekly');
+    expect(find.text('Every ${weekday(today)}'), findsOneWidget);
+    await tapKey(tester, 'Monthly');
+    expect(find.textContaining('Every month on the ${today.day}'), findsOne);
+    await tapKey(tester, 'Daily');
+    expect(find.text('Every day'), findsOneWidget);
+    await tester.tap(find.text('Save task'));
+    await tester.pumpAndSettle();
+    final first = provider.tasks.single;
+    expect((first.date, first.repeat), (today, Repeat.daily));
+    expect(first.remindsOnDay, isTrue);
+
+    // The card in front is the next one now, and the finished one is a task
+    // like any other.
+    await openTab(tester, 'Today');
+    provider.setPinned(first.id, isPinned: true);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('· Daily'), findsOneWidget);
+    await tester.tap(find.byTooltip('Mark as done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Done. Next: tomorrow'), findsOneWidget);
+    expect(find.text('1 of 1 done'), findsOneWidget);
+    expect(find.textContaining('Tomorrow'), findsOneWidget);
+    var [done, next] = provider.tasks;
+    expect((done.id, done.isDone, done.repeat), (first.id, true, null));
+    expect((next.date, next.repeat), (addDays(today, 1), Repeat.daily));
+    expect((next.isPinned, next.isReminderSeen), (false, false));
+    expect(phone.reminders, ['Take vitamins']);
+
+    // Undo brings back exactly what there was.
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(
+      provider.tasks.single.toJson(),
+      first.copyWith(isPinned: true).toJson(),
+    );
+
+    // Bringing back the finished one later doesn't touch the next one.
+    provider
+      ..finish(first.id)
+      ..reopen(first.id);
+    [done, next] = provider.tasks;
+    expect((done.isDone, done.repeat), (false, null));
+    provider.finish(first.id);
+    expect(provider.tasks, hasLength(2));
+    expect(jsonDecode(phone.texts['tasks']!), hasLength(2));
+  });
+
+  testWidgets('changing a monthly task keeps its day', (tester) async {
+    FakePhone(tester);
+    final date = DateTime(today.year + 1, 2, 28);
+    final provider = await openApp(
+      tester,
+      tasks: [repeating(Repeat.monthly, date, monthDay: 31)],
+    );
+    await openTab(tester, 'All');
+    expect(find.textContaining('· Monthly'), findsOneWidget);
+    await tester.tap(find.byTooltip('Edit "Again"'));
+    await tester.pumpAndSettle();
+    expect(find.text('Every month on the 31st'), findsOneWidget);
+    // Nothing has changed yet, so this closes without a question.
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    provider.editTask(4, 'Rent', date: date, repeat: Repeat.monthly);
+    expect(provider.tasks.single.monthDay, 31);
+    provider.editTask(
+      4,
+      'Rent',
+      date: addDays(date, -1),
+      repeat: Repeat.monthly,
+    );
+    expect(provider.tasks.single.monthDay, isNull);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit "Rent"'));
+    await tester.pumpAndSettle();
+    expect(find.text('Every month on the 27th'), findsOneWidget);
+    await tapKey(tester, 'Never');
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('Discard your changes?'), findsOneWidget);
+  });
+
+  testWidgets('a missed task moves on when the app opens', (tester) async {
+    final phone = FakePhone(tester);
+    phone.texts['tasks'] = jsonEncode([
+      repeating(Repeat.daily, addDays(today, -5)),
+    ]);
+    var provider = await TaskProvider.load();
+    expect(provider.tasks.single.date, today);
+    expect(provider.tasks.single.isReminderSeen, isFalse);
+    expect(phone.reminders, ['Again']);
+    expect(jsonDecode(phone.texts['tasks']!), [
+      jsonDecode(jsonEncode(provider.tasks.single)),
+    ]);
+
+    // Without a change, there is nothing to write.
+    phone.texts['tasks'] = 'Not a list of tasks';
+    provider = await TaskProvider.load();
+    expect(provider.tasks, isEmpty);
+    expect(phone.texts['tasks'], 'Not a list of tasks');
+
+    // A backup can be old, and what is over is no news.
+    provider.replaceAll([
+      repeating(Repeat.weekly, addDays(today, -14)),
+      repeating(
+        Repeat.daily,
+        addDays(today, -9),
+        time: const TimeOfDay(hour: 0, minute: 0),
+      ),
+    ]);
+    final [weekly, daily] = provider.tasks;
+    expect(weekly.date, today);
+    expect((daily.date, daily.isReminderSeen), (today, true));
   });
 
   test('what older versions have saved gets a title and a note', () {

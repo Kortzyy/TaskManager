@@ -45,7 +45,8 @@ String inSentence(String label) => label.replaceFirstMapped(
   (day) => day[0]!.toLowerCase(),
 );
 
-// "Today at 9:00 AM", "Tomorrow", "No date", or "Was due yesterday".
+// "Today at 9:00 AM", "Tomorrow", "No date", or "Was due yesterday", and how
+// often the task comes back: "Tomorrow · Weekly".
 String dueLabel(BuildContext context, Task task, DateTime now) {
   final date = task.date;
   if (date == null) return 'No date';
@@ -57,8 +58,36 @@ String dueLabel(BuildContext context, Task task, DateTime now) {
     keepTogether(relativeDay(date, now)),
     if (time != null) keepTogether('at ${time.format(context)}'),
   ].join(' ');
-  return task.isOverdue(now) ? 'Was due ${inSentence(label)}' : label;
+  return _withRepeat(
+    task,
+    task.isOverdue(now) ? 'Was due ${inSentence(label)}' : label,
+  );
 }
+
+// "9:00 AM", or "Any time · Daily", for a place that already has the day.
+String timeLabel(BuildContext context, Task task) =>
+    _withRepeat(task, task.time?.format(context) ?? 'Any time');
+
+String _withRepeat(Task task, String label) => switch (task.repeat) {
+  null => label,
+  final repeat => '$label\u00A0· ${repeat.label}',
+};
+
+// "Every day", "Every Thursday", or "Every month on the 31st".
+String repeatLabel(Repeat repeat, DateTime date, {int? monthDay}) =>
+    switch (repeat) {
+      Repeat.daily => 'Every day',
+      Repeat.weekly => 'Every ${weekday(date)}',
+      Repeat.monthly => 'Every month on the ${_nth(monthDay ?? date.day)}',
+    };
+
+// "1st", "2nd", "3rd", or "11th".
+String _nth(int day) => switch (day) {
+  1 || 21 || 31 => '${day}st',
+  2 || 22 => '${day}nd',
+  3 || 23 => '${day}rd',
+  _ => '${day}th',
+};
 
 // "Due tomorrow at 9:00 AM", or "Was due yesterday".
 String reminderLabel(BuildContext context, Task task, DateTime now) {

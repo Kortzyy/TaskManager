@@ -2,7 +2,6 @@ package com.example.task_manager
 
 import android.Manifest
 import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -50,10 +49,10 @@ class MainActivity : FlutterActivity() {
 
                 "install" -> result.success(install(File(call.arguments as String)))
 
-                "read" -> result.success(texts().getString(call.arguments as String, null))
+                "read" -> result.success(Task.texts(this).getString(call.arguments as String, null))
 
                 "write" -> {
-                    texts().edit()
+                    Task.texts(this).edit()
                         .putString(call.argument("name"), call.argument("text"))
                         .apply()
                     result.success(null)
@@ -65,7 +64,7 @@ class MainActivity : FlutterActivity() {
                 "openFile" -> files.open(result)
 
                 "setReminders" -> {
-                    Reminders.replaceAll(this, call.arguments as String)
+                    Reminders.update(this)
                     result.success(null)
                 }
 
@@ -143,9 +142,6 @@ class MainActivity : FlutterActivity() {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK,
                 ),
         )
-
-    // The texts that the app keeps on the phone.
-    private fun texts() = getSharedPreferences("texts", Context.MODE_PRIVATE)
 
     // Since Android 13, an app needs permission to show notifications. Before
     // that, they can only be off in the settings.
