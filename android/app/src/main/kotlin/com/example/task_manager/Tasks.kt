@@ -1,0 +1,71 @@
+package com.example.task_manager
+
+import android.content.Context
+import android.content.SharedPreferences
+import io.flutter.plugin.common.MethodChannel
+import org.json.JSONArray
+import org.json.JSONException
+
+// All tasks that the app keeps on the phone. The widget can change them while the
+// app is closed, and that has to do the same as lib/providers/task_provider.dart.
+object Tasks {
+    // The same name as in that file.
+    private const val NAME = "tasks"
+
+    // The way to the app while it is running. It has a list of its own, so it has
+    // to know when a task has changed here.
+    var app: MethodChannel? = null
+
+    fun all(context: Context): List<Task> {
+        val text = context.savedTexts.getString(NAME, null) ?: return emptyList()
+        val list = try {
+            JSONArray(text)
+        } catch (_: JSONException) {
+            return emptyList()
+        }
+        return (0 until list.length()).mapNotNull {
+            try {
+                Task(list.getJSONObject(it))
+            } catch (_: JSONException) {
+                null
+            }
+        }
+    }
+
+    // Finishes a task, and adds the next one if it repeats.
+    fun finish(context: Context, id: Int) = change(context, id) { task, tasks, now ->
+        val next = task.next()?.asNew(tasks.maxOf { it.id } + 1, now)
+        tasks.map { if (it == task) task.finished() else it } + listOfNotNull(next)
+    }
+
+    fun reopen(context: Context, id: Int) = change(context, id) { task, tasks, _ ->
+        tasks.map { if (it == task) task.reopened() else it }
+    }
+
+    // [change] makes a new list out of the task with this id and all tasks.
+    private fun change(
+        context: Context,
+        id: Int,
+        change: (task: Task, tasks: List<Task>, now: Long) -> List<Task>,
+    ) {
+        val now = System.currentTimeMillis()
+        val tasks = all(context).map { it.atNow(now) }
+        val task = tasks.find { it.id == id }
+        if (task != null) {
+            val text = change(task, tasks, now).joinToString(",", "[", "]")
+            context.savedTexts.edit().putString(NAME, text).apply()
+            app?.invokeMethod("tasksChanged", text)
+        }
+        refresh(context)
+    }
+
+    // Brings everything up to date that also works while the app is closed.
+    fun refresh(context: Context) {
+        Reminders.update(context)
+        TodayWidget.update(context)
+    }
+}
+
+// The texts that lib/utils/phone.dart reads and writes.
+val Context.savedTexts: SharedPreferences
+    get() = getSharedPreferences("texts", Context.MODE_PRIVATE)

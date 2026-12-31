@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same as widget_dark.xml, for the light mode of the app. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="@dimen/widget_corners" />
+    <gradient
+        android:angle="315"
+        android:centerColor="#E5E2FF"
+        android:endColor="#F1EFFF"
+        android:startColor="#D3CEFF" />
+</shape>

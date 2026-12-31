@@ -21,5 +21,6 @@ class SettingsProvider extends ChangeNotifier {
     _isLight = isLight;
     notifyListeners();
     Phone.write(_name, isLight ? _light : 'dark');
+    Phone.refresh();
   }
 }

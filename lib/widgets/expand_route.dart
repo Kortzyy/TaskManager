@@ -24,10 +24,23 @@ class ExpandRoute<T> extends PageRouteBuilder<T> {
   final double radius;
   final Gradient fill;
 
-  // Where a key is on the screen right now.
+  // Where a key is on the screen right now. While another page covers it, it can
+  // be without a place. Then this is the middle of the screen.
   static Rect placeOf(BuildContext key) {
     final box = key.findRenderObject()! as RenderBox;
-    return box.localToGlobal(Offset.zero) & box.size;
+    if (box.hasSize) return box.localToGlobal(Offset.zero) & box.size;
+    return MediaQuery.sizeOf(key).center(Offset.zero) & Size.zero;
+  }
+
+  // Whether the page on top is the one with this name.
+  static bool isOnTop(NavigatorState navigator, String name) {
+    var isOnTop = false;
+    // This only looks at the page, and closes nothing.
+    navigator.popUntil((route) {
+      isOnTop = route.settings.name == name;
+      return true;
+    });
+    return isOnTop;
   }
 
   @override

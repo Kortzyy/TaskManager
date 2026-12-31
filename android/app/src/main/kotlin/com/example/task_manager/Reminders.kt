@@ -98,7 +98,7 @@ object Reminders {
     // is in the list again for its next dates, until one of those reminders is
     // still to come. So you get them all, even if you never open the app.
     private fun reminders(context: Context): List<Task> =
-        Task.all(context)
+        Tasks.all(context)
             .filter { it.hasDate && !it.isDone }
             .flatMap { task ->
                 val dates = mutableListOf(task)
@@ -127,10 +127,11 @@ object Reminders {
     private fun until(task: Task): Long =
         if (task.remindAt < task.deadline) task.deadline else midnightAfter(task.deadline)
 
-    private fun midnightAfter(time: Long): Long =
+    fun midnightAfter(time: Long): Long =
         Calendar.getInstance().run {
             timeInMillis = time
             set(get(Calendar.YEAR), get(Calendar.MONTH), get(Calendar.DATE) + 1, 0, 0, 0)
+            set(Calendar.MILLISECOND, 0)
             timeInMillis
         }
 
@@ -166,15 +167,15 @@ object Reminders {
         val expected = texts(context).edit().remove(EXPECTED_AT)
         if (time == null) {
             alarms.cancel(wakeUp)
-        } else if (Build.VERSION.SDK_INT >= 31 && !alarms.canScheduleExactAlarms()) {
-            // The settings of Android 12 can forbid alarms to the minute. This one
-            // can come an hour late, or later while the phone saves battery.
+        } else if (!canBeExact(alarms)) {
+            // This one can come an hour late, or later while the phone saves
+            // battery.
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, wakeUp)
         } else {
             if (needsAlarmClock(context)) {
                 // Android never moves an alarm clock. While it is set, the phone
                 // can show a small clock. A tap on that opens the app.
-                val clock = AlarmManager.AlarmClockInfo(time, openApp(context, Intent.ACTION_MAIN))
+                val clock = AlarmManager.AlarmClockInfo(time, MainActivity.open(context))
                 alarms.setAlarmClock(clock, wakeUp)
             } else {
                 alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, wakeUp)
@@ -185,6 +186,10 @@ object Reminders {
         }
         expected.apply()
     }
+
+    // The settings of Android 12 can forbid alarms to the minute.
+    fun canBeExact(alarms: AlarmManager): Boolean =
+        Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
 
     private fun needsAlarmClock(context: Context): Boolean =
         isStrict || texts(context).getBoolean(NEEDS_ALARM_CLOCK, false)
@@ -238,21 +243,11 @@ object Reminders {
                 .setContentTitle(task.title)
                 .setContentText(whenDue(context, task))
                 .setCategory(Notification.CATEGORY_REMINDER)
-                .setContentIntent(openApp(context, ACTION_OPEN))
+                .setContentIntent(MainActivity.open(context, ACTION_OPEN))
                 .setAutoCancel(true)
                 .build(),
         )
     }
-
-    private fun openApp(context: Context, action: String): PendingIntent =
-        PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java)
-                .setAction(action)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
 
     // "Due tomorrow at 9:00 AM". Without a time, a task is due by midnight at
     // the end of its day.

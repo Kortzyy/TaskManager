@@ -10,13 +10,14 @@ import '../utils/phone.dart';
 class TaskProvider extends ChangeNotifier {
   TaskProvider([List<Task> tasks = const []])
     : _tasks = [...tasks],
-      _nextId = tasks.fold(0, (next, task) => math.max(next, task.id + 1));
+      _nextId = _idAfter(tasks);
 
   // The tasks that were kept on the phone the last time.
   static Future<TaskProvider> load() async {
     final provider = TaskProvider(_decode(await Phone.read(_name)));
+    Phone.onTasksChanged(provider._changedByWidget);
     provider.timePassed();
-    Phone.setReminders();
+    Phone.refresh();
     return provider;
   }
 
@@ -25,6 +26,9 @@ class TaskProvider extends ChangeNotifier {
 
   List<Task> _tasks;
   int _nextId;
+
+  static int _idAfter(List<Task> tasks) =>
+      tasks.fold(0, (next, task) => math.max(next, task.id + 1));
 
   // Exposes the task list as read-only to the UI.
   List<Task> get tasks => List.unmodifiable(_tasks);
@@ -102,7 +106,7 @@ class TaskProvider extends ChangeNotifier {
       _replace(id, (task) => task.copyWith(isPinned: isPinned));
 
   // Finishes a task, and adds the next one if it repeats. The other part of the
-  // answer undoes all of that.
+  // answer undoes all of that. Tasks.kt does the same for the widget.
   ({Task? next, VoidCallback undo}) finish(int id) {
     final task = _tasks.where((task) => task.id == id).firstOrNull;
     var next = task?.next;
@@ -203,7 +207,14 @@ class TaskProvider extends ChangeNotifier {
   void _changed() {
     notifyListeners();
     Phone.write(_name, jsonEncode(_tasks));
-    Phone.setReminders();
+    Phone.refresh();
+  }
+
+  // The phone has already saved these tasks.
+  void _changedByWidget(String tasks) {
+    _tasks = _decode(tasks);
+    _nextId = math.max(_nextId, _idAfter(_tasks));
+    notifyListeners();
   }
 
   static List<Task> _decode(String? text) {
