@@ -9,10 +9,11 @@ import 'strike_text.dart';
 import 'task_actions.dart';
 import 'task_buttons.dart';
 import 'task_check.dart';
+import 'task_steps.dart';
 
-// A task in a list. The words are on the left, the check is in the upper right,
-// and the small buttons are below it. Drag the row to the right to cross the
-// task out, or to the left to delete it.
+// A task in a list. The words are on the left, with the steps below them. The
+// check is in the upper right, and the small buttons are in the lower right. Drag
+// the row to the right to cross the task out, or to the left to delete it.
 class TaskRow extends StatelessWidget {
   const TaskRow({
     super.key,
@@ -70,45 +71,44 @@ class TaskRow extends StatelessWidget {
 
   Widget _words(BuildContext context, Strike strike) {
     final text = context.text;
-    return Padding(
-      padding: const EdgeInsets.only(left: AppGrid.cardPadding),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            // The circle of the check, with the space above it.
-            constraints: const BoxConstraints(minHeight: 38),
-            padding: const EdgeInsets.only(
-              top: 14,
-              right: AppGrid.cardPadding + AppGrid.touchTarget,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    if (isNew) const _NewDot(),
-                    StrikeText(task.title, strike: strike, style: text.title),
-                  ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          // The circle of the check, with the space above it.
+          constraints: const BoxConstraints(minHeight: 38),
+          padding: const EdgeInsets.only(
+            left: AppGrid.cardPadding,
+            top: 14,
+            right: AppGrid.cardPadding + AppGrid.touchTarget,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  if (isNew) const _NewDot(),
+                  StrikeText(task.title, strike: strike, style: text.title),
+                ],
+              ),
+              if (task.note.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3, bottom: 5),
+                  child: Text(task.note, style: text.caption),
                 ),
-                if (task.note.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 3, bottom: 5),
-                    child: Text(task.note, style: text.caption),
-                  ),
-              ],
-            ),
+            ],
           ),
-          _Caption(
-            caption ?? '',
-            style: text.caption.copyWith(
-              color: isOverdue ? context.colors.dangerText : null,
-            ),
-            buttons: TaskButtons.widthFor(task),
+        ),
+        TaskSteps(task: task),
+        _Caption(
+          caption ?? '',
+          style: text.caption.copyWith(
+            color: isOverdue ? context.colors.dangerText : null,
           ),
-        ],
-      ),
+          buttons: TaskButtons.widthFor(task),
+        ),
+      ],
     );
   }
 }
@@ -135,8 +135,13 @@ class _Caption extends StatelessWidget {
       constraints: BoxConstraints(minHeight: height),
       alignment: Alignment.centerLeft,
       padding: _fits(context, width)
-          ? EdgeInsets.only(top: 4, right: right, bottom: 4)
-          : EdgeInsets.only(right: AppGrid.cardPadding, bottom: height),
+          ? EdgeInsets.fromLTRB(AppGrid.cardPadding, 4, right, 4)
+          : EdgeInsets.fromLTRB(
+              AppGrid.cardPadding,
+              0,
+              AppGrid.cardPadding,
+              height,
+            ),
       child: Text(caption, style: style),
     );
   }

@@ -302,6 +302,17 @@ void main() {
     (widget) => widget is TextField && widget.decoration?.hintText == hint,
   );
 
+  // Types in the field that has the cursor.
+  Future<void> type(WidgetTester tester, String text, {int? cursor}) async {
+    tester.testTextInput.updateEditingValue(
+      TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: cursor ?? text.length),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
   String textIn(WidgetTester tester, String hint) =>
       tester.widget<TextField>(field(hint)).controller!.text;
 
@@ -488,26 +499,15 @@ void main() {
       );
     }
 
-    // Types in the field that has the cursor.
-    Future<void> type(String text, {int? cursor}) async {
-      tester.testTextInput.updateEditingValue(
-        TextEditingValue(
-          text: text,
-          selection: TextSelection.collapsed(offset: cursor ?? text.length),
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
-
     expectEnterKey();
-    await type('Groceries ');
-    await type('Groceries \n');
+    await type(tester, 'Groceries ');
+    await type(tester, 'Groceries \n');
     expect(textIn(tester, 'Title'), 'Groceries ');
 
     // Now the cursor is in the note, where Enter starts a new line. Keyboards
     // leave spaces behind words, and the last line can be empty.
     expectEnterKey();
-    await type('Milk  \n\nEggs\n');
+    await type(tester, 'Milk  \n\nEggs\n');
     await tester.testTextInput.receiveAction(TextInputAction.newline);
     await tester.pumpAndSettle();
     expect(textIn(tester, 'Note'), 'Milk  \n\nEggs\n');
@@ -515,8 +515,8 @@ void main() {
 
     // In the middle of the title, it doesn't split the title.
     await tester.showKeyboard(field('Title'));
-    await type('Groceries ', cursor: 4);
-    await type('Groc\neries ', cursor: 5);
+    await type(tester, 'Groceries ', cursor: 4);
+    await type(tester, 'Groc\neries ', cursor: 5);
     expect(textIn(tester, 'Title'), 'Groceries ');
     expect(provider.tasks, isEmpty);
 
@@ -1128,6 +1128,10 @@ void main() {
         ..addTask(
           'A list',
           note: 'with\na\nfew\nshort\nlines, and a long one after them',
+          steps: const [
+            (text: 'A step with enough words for more lines', isDone: true),
+            (text: 'Uncharacteristically long words', isDone: false),
+          ],
           date: today,
         )
         ..setPinned(2, isPinned: true);
@@ -1957,6 +1961,158 @@ void main() {
     expect(provider.tasks.any((task) => task.isPinned), isFalse);
   });
 
+  testWidgets('Enter and pasted lines add steps to a checklist', (
+    tester,
+  ) async {
+    final provider = await openApp(tester);
+    await tester.tap(find.byTooltip('Add task'));
+    await tester.pumpAndSettle();
+    await tester.enterText(field('Title'), 'Groceries');
+    List<String> steps() => [
+      for (final step in tester.widgetList<TextField>(field('Step')))
+        step.controller!.text,
+    ];
+    Future<void> tick(String step) async {
+      final check = find.bySemanticsLabel('Mark "$step" as done');
+      await tester.ensureVisible(check);
+      await tester.pumpAndSettle();
+      await tester.tap(check);
+      await tester.pumpAndSettle();
+    }
+
+    await tapKey(tester, 'Add a checklist');
+    expect(find.bySemanticsLabel('Mark "this step" as done'), findsOneWidget);
+    expect(find.byTooltip('Remove this step'), findsOneWidget);
+    await type(tester, 'Eggs');
+    await type(tester, 'Eggs\n');
+    await type(tester, 'Milk and tea');
+    expect(steps(), ['Eggs', 'Milk and tea']);
+    // In the middle of a step, Enter makes two of it. The cursor is at the start
+    // of the second one.
+    await type(tester, 'Milk \nand tea', cursor: 6);
+    expect(steps(), ['Eggs', 'Milk ', 'and tea']);
+    final cursor = tester.testTextInput.editingState!;
+    expect((cursor['text'], cursor['selectionBase']), ('and tea', 0));
+    await type(tester, 'Tea');
+    await tapKey(tester, 'Add a step');
+    await type(tester, 'Bread\n\n  Coffee \nCheese');
+    expect(steps(), ['Eggs', 'Milk ', 'Tea', 'Bread', '  Coffee ', 'Cheese']);
+
+    // Only one empty line at a time, and Enter in it ends the list.
+    await tapKey(tester, 'Add a step');
+    await tapKey(tester, 'Add a step');
+    expect(steps(), hasLength(7));
+    expect(tester.testTextInput.isVisible, isTrue);
+    await type(tester, '\n');
+    expect(steps(), hasLength(6));
+    expect(tester.testTextInput.isVisible, isFalse);
+
+    // In front of a step, Enter moves it down with its check mark.
+    await tapButton(tester, 'Remove "Tea"');
+    await tick('Eggs');
+    await tester.showKeyboard(field('Step').first);
+    await type(tester, '\nEggs', cursor: 1);
+    expect(steps(), ['', 'Eggs', 'Milk ', 'Bread', '  Coffee ', 'Cheese']);
+    await tapKey(tester, 'Add a step');
+    await tapKey(tester, 'Save task');
+    expect(provider.tasks.single.steps, const [
+      (text: 'Eggs', isDone: true),
+      (text: 'Milk', isDone: false),
+      (text: 'Bread', isDone: false),
+      (text: 'Coffee', isDone: false),
+      (text: 'Cheese', isDone: false),
+    ]);
+
+    // Nothing has changed until you change something.
+    await tester.tap(find.byTooltip('Edit "Groceries"'));
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'Add a step');
+    await tapButton(tester, 'Close');
+    expect(find.text('Edit task'), findsNothing);
+    await tester.tap(find.byTooltip('Edit "Groceries"'));
+    await tester.pumpAndSettle();
+    await tick('Milk');
+    await tapButton(tester, 'Close');
+    expect(find.text('Discard your changes?'), findsOneWidget);
+  });
+
+  testWidgets('the step that you type is above the keyboard', (tester) async {
+    await openApp(tester, animations: true);
+    await tester.tap(find.byTooltip('Add task'));
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'Add a checklist');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 12; i++) {
+      await type(tester, 'Step $i\n');
+      final step = tester.getRect(field('Step').last);
+      final key = tester.getRect(find.text('Save task'));
+      expect(step.bottom, lessThan(key.top), reason: 'step $i');
+      expect(step.top, greaterThan(0));
+    }
+  });
+
+  testWidgets('steps can be ticked off wherever the task is', (tester) async {
+    final provider = await openApp(
+      tester,
+      tasks: [
+        Task(
+          id: 1,
+          title: 'Groceries',
+          date: today,
+          repeat: Repeat.weekly,
+          steps: const [
+            (text: 'Eggs', isDone: true),
+            (text: 'Milk', isDone: false),
+          ],
+        ),
+        Task(id: 2, title: 'Call', date: addDays(today, 1), isPinned: true),
+      ],
+    );
+    final felt = recordHaptics(tester);
+    List<bool> done() => [
+      for (final step in provider.tasks.first.steps) step.isDone,
+    ];
+
+    // The card behind the first one only says how far you are.
+    expect(find.text('1 of 2'), findsOneWidget);
+    expect(find.text('Milk'), findsNothing);
+    provider.setPinned(2, isPinned: false);
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 2'), findsNothing);
+    await tester.tap(find.text('Milk'));
+    await tester.pumpAndSettle();
+    expect(done(), [true, true]);
+    expect(felt, ['selectionClick']);
+    expect(
+      tester.getSemantics(find.text('Milk')),
+      isSemantics(label: 'Milk', isChecked: true, hasTapAction: true),
+    );
+    // The task itself is still open.
+    expect(provider.pending, hasLength(2));
+
+    for (final tab in ['Week', 'All']) {
+      await openTab(tester, tab);
+      await tester.tap(find.text('Milk'));
+      await tester.pumpAndSettle();
+      expect(done(), [true, tab == 'All'], reason: tab);
+    }
+
+    // The next one starts from the beginning. The finished one stays as it was.
+    await tester.tap(find.bySemanticsLabel('Mark "Groceries" as done'));
+    await tester.pumpAndSettle();
+    expect(provider.tasks.last.date, addDays(today, 7));
+    expect(provider.tasks.last.steps, const [
+      (text: 'Eggs', isDone: false),
+      (text: 'Milk', isDone: false),
+    ]);
+    await tester.tap(find.text('Done  1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Milk'));
+    await tester.pumpAndSettle();
+    expect(done(), [true, true]);
+  });
+
   testWidgets('the search looks in titles and notes', (tester) async {
     await openApp(
       tester,
@@ -2513,6 +2669,34 @@ void main() {
     expect(list.isPinned, isFalse);
     final task = read('Call the dentist');
     expect((task.title, task.note), ('Call the dentist', ''));
+  });
+
+  test('the steps are kept with the task', () {
+    final json = {
+      'id': 1,
+      'title': 'Groceries',
+      'steps': ['Eggs', 'Milk', 'Bread'],
+      'doneSteps': [0, 2],
+      'date': [2027, 3, 1],
+      'repeat': 'weekly',
+    };
+    final task = Task.fromJson(json)!;
+    expect(task.steps, const [
+      (text: 'Eggs', isDone: true),
+      (text: 'Milk', isDone: false),
+      (text: 'Bread', isDone: true),
+    ]);
+    expect(task.toJson(), json);
+    expect(task.finished().steps, task.steps);
+    expect(task.next!.toJson()['steps'], ['Eggs', 'Milk', 'Bread']);
+    expect(task.next!.toJson()['doneSteps'], isNull);
+    expect(task.matches('bread groc'), isTrue);
+    expect(task.matches('bread tea'), isFalse);
+    for (final odd in <Object?>[null, 'Eggs', 1]) {
+      expect(Task.fromJson({...json, 'steps': odd})!.steps, isEmpty);
+      final task = Task.fromJson({...json, 'doneSteps': odd})!;
+      expect(task.steps.any((step) => step.isDone), isFalse);
+    }
   });
 
   test('a reminder comes one day before the task is due', () {

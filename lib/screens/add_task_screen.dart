@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -19,12 +20,13 @@ import '../widgets/key_button.dart';
 import '../widgets/key_track.dart';
 import '../widgets/page_column.dart';
 import '../widgets/question.dart';
+import '../widgets/steps_field.dart';
 import '../widgets/surface.dart';
 import '../widgets/time_dial.dart';
 
 // The page for a new task, and for changing one: a title, a note, and optionally
-// a date, a time, a repeat, and a reminder. It closes with true when the task has
-// been saved.
+// a checklist, a date, a time, a repeat, and a reminder. It closes with true when
+// the task has been saved.
 // Uses context.read() to call addTask() or editTask() without listening for
 // changes, since this screen only writes to the Provider, never reads from it.
 class AddTaskScreen extends StatefulWidget {
@@ -101,6 +103,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
 
   late final _title = TextEditingController(text: widget.task?.title);
   late final _note = TextEditingController(text: widget.task?.note);
+  late final _steps = StepsController(widget.task?.steps ?? const []);
   final _titleFocus = FocusNode();
   final _noteFocus = FocusNode();
   late final _shake = AnimationController(
@@ -135,6 +138,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
     _opening?.removeStatusListener(_onOpened);
     _title.dispose();
     _note.dispose();
+    _steps.dispose();
     _titleFocus.dispose();
     _noteFocus.dispose();
     _shake.dispose();
@@ -205,9 +209,13 @@ class _AddTaskScreenState extends State<AddTaskScreen>
   // Whether closing the page would lose something that you have typed or changed.
   bool get _hasChanges {
     final task = widget.task;
-    if (task == null) return '${_title.text}${_note.text}'.trim().isNotEmpty;
+    if (task == null) {
+      return '${_title.text}${_note.text}'.trim().isNotEmpty ||
+          _steps.steps.isNotEmpty;
+    }
     return _title.text != task.title ||
         _note.text != task.note ||
+        !listEquals(_steps.steps, task.steps) ||
         _date != task.date ||
         _time != task.time ||
         _repeat != task.repeat ||
@@ -244,6 +252,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
         task.id,
         title,
         note: note,
+        steps: _steps.steps,
         date: _date,
         time: _time,
         repeat: _repeat,
@@ -253,6 +262,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
       provider.addTask(
         title,
         note: note,
+        steps: _steps.steps,
         date: _date,
         time: _time,
         repeat: _repeat,
@@ -266,7 +276,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
   Widget build(BuildContext context) {
     // Going back with the phone asks the same as the close key.
     return ListenableBuilder(
-      listenable: Listenable.merge([_title, _note]),
+      listenable: Listenable.merge([_title, _note, _steps]),
       builder: (context, page) => PopScope(
         canPop: !_hasChanges,
         onPopInvokedWithResult: (didPop, _) {
@@ -354,6 +364,10 @@ class _AddTaskScreenState extends State<AddTaskScreen>
         PageColumn(child: _titleField()),
         const SizedBox(height: 8),
         PageColumn(child: _noteField()),
+        const SizedBox(height: 8),
+        PageColumn(
+          child: StepsField(controller: _steps, style: _wordsStyle),
+        ),
         const SizedBox(height: 16),
         PageColumn(
           child: _SectionTitle(
@@ -479,12 +493,15 @@ class _AddTaskScreenState extends State<AddTaskScreen>
     );
   }
 
+  // Of everything that you write below the title.
+  TextStyle get _wordsStyle => context.text.title.copyWith(
+    fontSize: 17,
+    height: 1.4,
+    fontWeight: FontWeight.w500,
+  );
+
   Widget _noteField() {
-    final style = context.text.title.copyWith(
-      fontSize: 17,
-      height: 1.4,
-      fontWeight: FontWeight.w500,
-    );
+    final style = _wordsStyle;
     return Surface(
       style: context.surfaces.track,
       radius: 20,

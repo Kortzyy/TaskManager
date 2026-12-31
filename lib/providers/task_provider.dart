@@ -61,6 +61,7 @@ class TaskProvider extends ChangeNotifier {
   void addTask(
     String title, {
     String note = '',
+    List<TaskStep> steps = const [],
     DateTime? date,
     TimeOfDay? time,
     Repeat? repeat,
@@ -69,6 +70,7 @@ class TaskProvider extends ChangeNotifier {
     final task = Task(id: _nextId++, title: title).edited(
       title,
       note: note,
+      steps: steps,
       date: date,
       time: time,
       repeat: repeat,
@@ -83,6 +85,7 @@ class TaskProvider extends ChangeNotifier {
     int id,
     String title, {
     String note = '',
+    List<TaskStep> steps = const [],
     DateTime? date,
     TimeOfDay? time,
     Repeat? repeat,
@@ -93,12 +96,24 @@ class TaskProvider extends ChangeNotifier {
         .edited(
           title,
           note: note,
+          steps: steps,
           date: date,
           time: time,
           repeat: repeat,
           reminder: reminder,
         )
         .savedAt(DateTime.now()),
+  );
+
+  // Ticks off a step of a task, or brings it back.
+  void toggleStep(int id, int index) => _replace(
+    id,
+    (task) => task.copyWith(
+      steps: [
+        for (final (i, step) in task.steps.indexed)
+          i == index ? (text: step.text, isDone: !step.isDone) : step,
+      ],
+    ),
   );
 
   void setPinned(int id, {required bool isPinned}) =>

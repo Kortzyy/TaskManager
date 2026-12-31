@@ -78,7 +78,8 @@ class Task(private val json: JSONObject) {
         return GregorianCalendar(year, month - 1, day, hour, minute).timeInMillis
     }
 
-    // The same task on its next date. Null if it doesn't repeat.
+    // The same task on its next date, with all steps still to do. Null if it
+    // doesn't repeat.
     fun next(): Task? {
         val (year, month, day) = date ?: return null
         val monthDay = json.optInt("monthDay", day)
@@ -93,6 +94,7 @@ class Task(private val json: JSONObject) {
         val nextDay = next.get(Calendar.DATE)
         val nextDate = listOf(next.get(Calendar.YEAR), next.get(Calendar.MONTH) + 1, nextDay)
         return copy(
+            "doneSteps" to null,
             "date" to JSONArray(nextDate),
             "monthDay" to monthDay.takeIf { repeat == "monthly" && it != nextDay },
             "onDay" to (wantedMinutes == 0),
