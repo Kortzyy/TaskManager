@@ -16,12 +16,13 @@ https://github.com/user-attachments/assets/ad37a90d-0da3-4666-a2a6-401943f8340b
 - **Repeat:** a task with a date can come back every day, every week, or every month. When you finish it, the next one is in the list right away. If you miss it, the next one takes its place when it is due.
 - **Edit and pin:** tap the pencil of a task to change anything about it. Tap its pin to keep it first on every tab until it is done.
 - **Notifications:** one day before a task is due, your phone reminds you of it, even when the app is closed. If you add it later than that, the reminder comes when it is due. The bell in the upper right shows how many reminders are new. Tap it to see what is due within a day and what is overdue. If the bell has an exclamation mark, your phone can block the reminders, and that page helps you fix it.
+- **Widget:** the tasks of today on your home screen, together with the ones that are overdue. Tap a circle to finish a task without opening the app, or **+** to add one. To put it there, press and hold an empty place on your home screen, tap **Widgets**, and look for **ToDos**.
 - **Backup:** on the **More** tab, **Save a backup** puts all tasks in a file. You choose where, for example in Google Drive. **Restore a backup** brings them back, also on another phone.
 - **More:** the last tab also has the light mode, what the app is, who made it, its version, and **Check for updates**. If there is a newer version, the same button updates the app. It downloads only what has changed, which is usually a few MB.
 
 ![The Today and Week screens in dark mode, and the All and New task screens in light mode](docs/preview.png)
 
-On Android, the app saves your tasks and the light mode on the phone. If you remove the app, they go with it, so save a backup first. On other platforms they last until you close the app, and there are no reminders outside the app and no backups.
+On Android, the app saves your tasks and the light mode on the phone. If you remove the app, they go with it, so save a backup first. On other platforms they last until you close the app, and there are no reminders outside the app, no widget, and no backups.
 
 The app goes online only when you tap **Check for updates** or the button that updates it. It asks GitHub for the last release, and sends nothing about your tasks. A backup goes only to the place that you choose.
 
@@ -127,8 +128,10 @@ lib/
   widgets/          Logo, dock, bell, add key, search field, task pile, task row, day sheet,
                     time dial, and their parts
 android/app/src/main/kotlin/
-                    The Android side of utils/phone.dart, the reminders with the tasks
-                    that they are about, and the files of a backup
+                    The Android side of utils/phone.dart: the reminders, the widget, the
+                    tasks that both of them show, and the files of a backup
+android/app/src/main/res/
+                    How the widget looks, and the icons of the app
 assets/fonts/       Bricolage Grotesque font files
 docs/               The pictures on this page, and the text of a release
 test/               Widget and logic tests
@@ -178,11 +181,11 @@ They follow the touch feedback setting of the phone and need no permission. On A
 - Screens that show tasks call `context.watch<TaskProvider>()`, so they rebuild when the tasks change.
 - Buttons call `context.read<TaskProvider>()` to add, edit, pin, finish, delete, or restore a task without listening for changes.
 - `Task.inOrder` is the order of every list: pinned tasks first, and then the nearest deadline.
-- After every change, `TaskProvider` calls `notifyListeners()`, saves the tasks, and gives the phone the new list of reminders.
+- After every change, `TaskProvider` calls `notifyListeners()`, saves the tasks, and lets the phone bring the reminders and the widget up to date.
 
 ## How the reminders work
 
-`Task.remindAt` is the moment of a reminder: one day before the task is due, or 9:00 AM on the day before if the task has no time. If that moment is over when you save the task, the reminder comes on the day itself, at the time of the task or at 9:00 AM. `Reminders.kt` asks Android to wake it up for the next one, shows it, and then asks for the one after that. It does the same after the phone restarts. It finds the tasks where the app has saved them, with `Task.kt`, which has to say the same about a task as `lib/models/task.dart`.
+`Task.remindAt` is the moment of a reminder: one day before the task is due, or 9:00 AM on the day before if the task has no time. If that moment is over when you save the task, the reminder comes on the day itself, at the time of the task or at 9:00 AM. `Reminders.kt` asks Android to wake it up for the next one, shows it, and then asks for the one after that. It does the same after the phone restarts. It finds the tasks where the app has saved them, with `Tasks.kt`.
 
 - **Permission:** Android asks for it when you save the first task that needs a reminder. If you refuse, the page behind the bell has a **Turn on** button.
 - **Changes:** if you move a task to another day, its reminder moves with it.
@@ -193,6 +196,16 @@ They follow the touch feedback setting of the phone and need no permission. On A
 - **Auto launch:** the same brands can stop an app that you swipe away, and then its reminders are gone. The bell has an exclamation mark for that, and the page behind it opens the settings, where you turn on **Allow auto launch**, **Autostart**, or whatever that brand calls it. The app can't see that switch, so the mark goes away once you have been there. It comes back when the phone has stopped the app, which only Android 15 and newer can tell, or when a reminder was late.
 - **Force stop:** after a **Force stop** in the settings, no phone reminds you until you open the app again. `flutter run` does the same to the app when you end it with `q` or Ctrl+C.
 - **Try it:** add a task for today, tap **Any time**, and choose a time that is a few minutes from now. Then swipe the app away. Its reminder comes at that time.
+
+## How the widget works
+
+A widget is a part of the home screen, so Flutter can't draw it. `TodayWidget.kt` does that, with the layouts in `android/app/src/main/res/layout`. It shows as many tasks as there is room for, and says how many more there are.
+
+- **Finishing a task:** `Tasks.kt` changes the saved tasks, also while the app is closed. If the app is running, it gets the new list right away. What `Tasks.kt` and `Task.kt` do has to be the same as in `lib/providers/task_provider.dart` and `lib/models/task.dart`.
+- **Second thoughts:** a finished task keeps its place for five seconds, and one more tap on its circle brings it back. After that, it moves to the end of the list.
+- **Up to date:** the widget is drawn again after every change in the app, at midnight, and when a task becomes overdue.
+- **Colors:** it follows the light mode of the app, and not the one of the phone.
+- **Picture:** `widget_preview.webp` is what people see in the list of widgets.
 
 ## How a task repeats
 

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_today">Today</string>
+    <string name="widget_description">Your tasks of today. Tap a circle to finish one.</string>
+    <string name="widget_add">Add task</string>
+</resources>

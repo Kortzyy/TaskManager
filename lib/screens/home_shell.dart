@@ -24,10 +24,10 @@ import 'week_screen.dart';
 // Holds the four tabs, the dock that switches between them, and the key that
 // adds a task.
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, this.showsNotifications = false});
+  const HomeShell({super.key, this.firstPage});
 
-  // Whether the page behind the bell opens right away.
-  final bool showsNotifications;
+  // The page that opens right away, if there is one.
+  final AppPage? firstPage;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -68,9 +68,9 @@ class _HomeShellState extends State<HomeShell> {
       },
     );
     _waitForNextMinute();
-    Phone.onReminderTap(_showNotifications);
-    if (widget.showsNotifications) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _showNotifications());
+    Phone.onPageOpened(_openPage);
+    if (widget.firstPage case final page?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openPage(page));
     }
   }
 
@@ -118,10 +118,21 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  // After a tap on a reminder of the phone. The page comes out of the corner
-  // with the bell, wherever you are in the app.
-  void _showNotifications() {
+  // After a tap on a reminder or on the widget, wherever you are in the app.
+  void _openPage(AppPage page) {
     if (!mounted) return;
+    switch (page) {
+      case AppPage.notifications:
+        _showNotifications();
+      case AppPage.newTask:
+        // The widget is about today, and only this tab always has the add key.
+        _openTab(0);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _addTask());
+    }
+  }
+
+  // The page comes out of the corner with the bell.
+  void _showNotifications() {
     final media = MediaQuery.of(context);
     final right = media.size.width - PageColumn.sideFor(media.size.width);
     final top = media.padding.top + PageTitle.top;

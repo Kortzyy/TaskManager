@@ -1,6 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+// The pages that a tap outside the app can open: on a reminder, or on the key of
+// the widget. MainActivity.kt uses the same names.
+enum AppPage { notifications, newTask }
+
 // Everything the app asks the phone to do. MainActivity.kt does the work, so
 // only Android phones answer. Anywhere else these calls do nothing.
 abstract final class Phone {
@@ -33,9 +37,14 @@ abstract final class Phone {
 
   static Future<String?> read(String name) => _ask<String>('read', name);
 
-  // Sets the reminders of the tasks that are kept on the phone. They also come
-  // when the app is closed.
-  static Future<void> setReminders() => _ask<void>('setReminders');
+  // Brings the reminders and the widget up to date with the texts that are kept
+  // on the phone. Both also work while the app is closed.
+  static Future<void> refresh() => _ask<void>('refresh');
+
+  // Calls [onChange] with the tasks when the widget has changed them while the
+  // app is running.
+  static void onTasksChanged(void Function(String tasks) onChange) =>
+      _listen('tasksChanged', (tasks) => onChange(tasks! as String));
 
   // Lets you choose where to keep a file outside the app, and writes a text in
   // it. Says whether that worked. Null if you went back without choosing.
@@ -78,15 +87,23 @@ abstract final class Phone {
   // Opens the page of this app in the settings, where that switch is.
   static Future<void> openAppSettings() => _ask<void>('openAppSettings');
 
-  // Whether the app was started by a tap on a reminder.
-  static Future<bool> wasOpenedByReminder() async =>
-      await _ask<bool>('wasOpenedByReminder') ?? false;
+  // The page that the app was opened with. Null if it was started as usual.
+  static Future<AppPage?> firstPage() async =>
+      AppPage.values.asNameMap()[await _ask<String>('firstPage')];
 
-  // Calls [onTap] when a reminder is tapped while the app is running.
-  static void onReminderTap(void Function() onTap) =>
-      channel.setMethodCallHandler((call) async {
-        if (call.method == 'reminderTapped') onTap();
-      });
+  // Calls [onOpen] when a tap outside the app opens a page while it is running.
+  static void onPageOpened(void Function(AppPage page) onOpen) =>
+      _listen('openPage', (page) => onOpen(AppPage.values.byName('$page')));
+
+  // What to do with each message from the phone.
+  static final _listeners = <String, void Function(Object? message)>{};
+
+  static void _listen(String name, void Function(Object? message) listener) {
+    _listeners[name] = listener;
+    channel.setMethodCallHandler(
+      (call) async => _listeners[call.method]?.call(call.arguments),
+    );
+  }
 
   static Future<T?> _ask<T>(String method, [Object? arguments]) async {
     try {

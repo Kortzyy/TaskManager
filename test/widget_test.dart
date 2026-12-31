@@ -92,6 +92,9 @@ class FakePhone {
   // finds them like this.
   var reminders = <String>[];
 
+  // The look that its widget has.
+  String? widgetLook;
+
   Future<Object?> _answer(MethodCall call) async {
     switch (call.method) {
       case 'openLink':
@@ -113,7 +116,8 @@ class FakePhone {
         return true;
       case 'openFile':
         return file;
-      case 'setReminders':
+      case 'refresh':
+        widgetLook = texts['look'];
         reminders = [
           for (final json in jsonDecode(texts['tasks'] ?? '[]') as List)
             if (Task.fromJson(json) case final task?
@@ -150,14 +154,25 @@ class FakePhone {
     return null;
   }
 
-  // A tap on a reminder while the app is running.
-  Future<void> tapReminder() async {
+  // Tells the app something while it is running.
+  Future<void> _tell(String message, String text) async {
     await _messenger.handlePlatformMessage(
       Phone.channel.name,
-      Phone.channel.codec.encodeMethodCall(const MethodCall('reminderTapped')),
+      Phone.channel.codec.encodeMethodCall(MethodCall(message, text)),
       null,
     );
     await _tester.pumpAndSettle();
+  }
+
+  Future<void> tapReminder() => _tell('openPage', 'notifications');
+
+  Future<void> tapAddOnWidget() => _tell('openPage', 'newTask');
+
+  // Somebody finishes a task on the widget. Tasks.kt saves the tasks, and then it
+  // tells the app.
+  Future<void> changeTasksOnWidget(List<Task> tasks) async {
+    texts['tasks'] = jsonEncode(tasks);
+    await _tell('tasksChanged', texts['tasks']!);
   }
 }
 
@@ -188,7 +203,7 @@ void main() {
     WidgetTester tester, {
     List<Task> tasks = const [],
     bool isLight = false,
-    bool byReminder = false,
+    AppPage? firstPage,
     Size size = const Size(390, 844),
     double textScale = 1,
     bool animations = false,
@@ -211,7 +226,7 @@ void main() {
           ),
           ChangeNotifierProvider(create: (_) => RemindersProvider()..check()),
         ],
-        child: MyApp(wasOpenedByReminder: byReminder),
+        child: MyApp(firstPage: firstPage),
       ),
     );
     // The line on the welcome page keeps moving, so this can't wait for the end.
@@ -1567,7 +1582,11 @@ void main() {
 
   testWidgets('a tap on a reminder opens the notifications', (tester) async {
     final phone = FakePhone(tester);
-    await startApp(tester, tasks: [dueTomorrow], byReminder: true);
+    await startApp(
+      tester,
+      tasks: [dueTomorrow],
+      firstPage: AppPage.notifications,
+    );
     await tester.pumpAndSettle();
     expect(find.text('Someday', skipOffstage: false), findsNothing);
     expect(find.text(dueAtMidnight), findsOneWidget);
@@ -1584,6 +1603,87 @@ void main() {
     await tester.pumpAndSettle();
     await phone.tapReminder();
     expect(find.text(dueAtMidnight), findsOneWidget);
+  });
+
+  testWidgets('the key on the widget opens a new task for today', (
+    tester,
+  ) async {
+    final phone = FakePhone(tester);
+    final provider = await startApp(tester, firstPage: AppPage.newTask);
+    await tester.pumpAndSettle();
+    expect(find.text('New task'), findsOneWidget);
+    await tester.enterText(field('Title'), 'Buy milk');
+
+    // One more tap keeps what you have written.
+    await phone.tapAddOnWidget();
+    expect(find.text('Buy milk'), findsOneWidget);
+    await tester.tap(find.text('Save task'));
+    await tester.pumpAndSettle();
+    expect(find.text('New task'), findsNothing);
+    expect(find.text('Start today', skipOffstage: false), findsNothing);
+    expect(provider.tasks.single.title, 'Buy milk');
+
+    // The day that is open on the Week tab doesn't matter, and neither does the
+    // page on top of it.
+    await openTab(tester, 'Week');
+    await tester.tap(find.byTooltip('Next week'));
+    await tester.pumpAndSettle();
+    await openTab(tester, 'More');
+    await tester.tap(find.byTooltip('Notifications'));
+    await tester.pumpAndSettle();
+    await phone.tapAddOnWidget();
+    await tester.enterText(field('Title'), 'Bake a cake');
+    await tester.tap(find.text('Save task'));
+    await tester.pumpAndSettle();
+    expect([for (final task in provider.tasks) task.date], [today, today]);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 of 2 done'), findsOneWidget);
+  });
+
+  testWidgets('the key on the widget also works on the welcome page', (
+    tester,
+  ) async {
+    final phone = FakePhone(tester);
+    final provider = await startApp(tester);
+    await phone.tapAddOnWidget();
+    await tester.enterText(field('Title'), 'Buy milk');
+    await tester.tap(find.text('Save task'));
+    await tester.pumpAndSettle();
+    expect(provider.tasks.single.date, today);
+    expect(find.text('Start today'), findsOneWidget);
+  });
+
+  testWidgets('the app knows what you finish on the widget', (tester) async {
+    final phone = FakePhone(tester);
+    final provider = await TaskProvider.load();
+    provider
+      ..addTask('Water the plants', date: today, repeat: Repeat.daily)
+      ..addTask('Buy milk')
+      ..deleteTask(1);
+    final plants = provider.tasks.single;
+    var changes = 0;
+    provider.addListener(() => changes++);
+
+    final next = plants.next!.copyWith(id: 1);
+    await phone.changeTasksOnWidget([plants.finished(), next]);
+    expect(changes, 1);
+    expect([for (final task in provider.tasks) task.isDone], [true, false]);
+    provider.addTask('Bake a cake');
+    expect([for (final task in provider.tasks) task.id], [0, 1, 2]);
+    expect(jsonDecode(phone.texts['tasks']!), hasLength(3));
+  });
+
+  testWidgets('the widget has the colors of the app', (tester) async {
+    final phone = FakePhone(tester);
+    await openApp(tester);
+    await openTab(tester, 'More');
+    await tester.tap(find.text('Light mode'));
+    await tester.pumpAndSettle();
+    expect(phone.widgetLook, 'light');
+    await tester.tap(find.text('Light mode'));
+    await tester.pumpAndSettle();
+    expect(phone.widgetLook, 'dark');
   });
 
   testWidgets('asks for notifications when there is something to remind of', (

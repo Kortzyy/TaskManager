@@ -29,7 +29,7 @@ class NotificationsScreen extends StatelessWidget {
   // Opens the page out of the bell, which is at [from].
   static Future<void> open(BuildContext context, {required Rect from}) async {
     final navigator = Navigator.of(context);
-    if (_isOpen(navigator)) return;
+    if (ExpandRoute.isOnTop(navigator, _routeName)) return;
 
     context.read<RemindersProvider>().check();
     final provider = context.read<TaskProvider>();
@@ -44,16 +44,6 @@ class NotificationsScreen extends StatelessWidget {
     );
     // One more can have come while the page was open.
     provider.seeReminders(DateTime.now());
-  }
-
-  static bool _isOpen(NavigatorState navigator) {
-    var isOpen = false;
-    // This only looks at the page on top, and closes nothing.
-    navigator.popUntil((route) {
-      isOpen = route.settings.name == _routeName;
-      return true;
-    });
-    return isOpen;
   }
 
   static Widget _fix(

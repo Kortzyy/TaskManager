@@ -31,6 +31,8 @@ class AddTaskScreen extends StatefulWidget {
 
   AddTaskScreen.edit(Task this.task, {super.key}) : initialDate = task.date;
 
+  static const _newTaskRoute = '/new-task';
+
   final DateTime? initialDate;
 
   // The task to change, if it isn't a new one.
@@ -43,14 +45,21 @@ class AddTaskScreen extends StatefulWidget {
     required double radius,
     required Gradient fill,
   }) async {
+    final navigator = Navigator.of(context);
+    // The key on the widget can ask for a new task once more. What you have
+    // written so far stays.
+    final isNew = task == null;
+    if (isNew && ExpandRoute.isOnTop(navigator, _newTaskRoute)) return;
+
     final provider = context.read<TaskProvider>();
     final route = ExpandRoute<bool>(
+      settings: RouteSettings(name: isNew ? _newTaskRoute : null),
       from: from,
       radius: radius,
       fill: fill,
       page: this,
     );
-    Navigator.of(context).push(route);
+    navigator.push(route);
     // The phone confirms a saved task at the moment the page lands in the key.
     if (await route.completed != true) return;
     Haptics.success();

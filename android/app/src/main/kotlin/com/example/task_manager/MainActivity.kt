@@ -1,7 +1,9 @@
 package com.example.task_manager
 
 import android.Manifest
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -20,7 +22,8 @@ class MainActivity : FlutterActivity() {
     private lateinit var channel: MethodChannel
     private val files = FileChooser(this)
 
-    private var wasOpenedByReminder = false
+    // The page that the app was opened with, by a tap outside of it.
+    private var firstPage: String? = null
 
     // Whether the last question for permission came after a refusal.
     private var wasRefusedBefore = false
@@ -28,7 +31,7 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // The phone can close the app to save memory, and open it later with the
         // same intent. That isn't a new tap.
-        wasOpenedByReminder = savedInstanceState == null && isTapOnReminder(intent)
+        if (savedInstanceState == null) firstPage = pageOf(intent)
         forgetInstalledUpdate()
         super.onCreate(savedInstanceState)
     }
@@ -49,10 +52,10 @@ class MainActivity : FlutterActivity() {
 
                 "install" -> result.success(install(File(call.arguments as String)))
 
-                "read" -> result.success(Task.texts(this).getString(call.arguments as String, null))
+                "read" -> result.success(savedTexts.getString(call.arguments as String, null))
 
                 "write" -> {
-                    Task.texts(this).edit()
+                    savedTexts.edit()
                         .putString(call.argument("name"), call.argument("text"))
                         .apply()
                     result.success(null)
@@ -63,8 +66,8 @@ class MainActivity : FlutterActivity() {
 
                 "openFile" -> files.open(result)
 
-                "setReminders" -> {
-                    Reminders.update(this)
+                "refresh" -> {
+                    Tasks.refresh(this)
                     result.success(null)
                 }
 
@@ -93,11 +96,18 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
 
-                "wasOpenedByReminder" -> result.success(wasOpenedByReminder)
+                "firstPage" -> result.success(firstPage)
 
                 else -> result.notImplemented()
             }
         }
+        Tasks.app = channel
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        super.cleanUpFlutterEngine(flutterEngine)
+        // The app can have been started again before the phone closes this one.
+        if (Tasks.app === channel) Tasks.app = null
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -105,18 +115,23 @@ class MainActivity : FlutterActivity() {
         files.onChosen(requestCode, data?.data)
     }
 
-    // A tap on a reminder while the app is still open.
+    // A tap on a reminder or on the widget while the app is still open.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!isTapOnReminder(intent)) return
-        wasOpenedByReminder = true
-        channel.invokeMethod("reminderTapped", null)
+        val page = pageOf(intent) ?: return
+        firstPage = page
+        channel.invokeMethod("openPage", page)
     }
 
-    private fun isTapOnReminder(intent: Intent): Boolean {
+    // The names are in lib/utils/phone.dart.
+    private fun pageOf(intent: Intent): String? {
         // The list of recent apps can repeat an old intent too.
         val isRepeated = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        return intent.action == Reminders.ACTION_OPEN && !isRepeated
+        return when (intent.action.takeUnless { isRepeated }) {
+            Reminders.ACTION_OPEN -> "notifications"
+            TodayWidget.ACTION_ADD -> "newTask"
+            else -> null
+        }
     }
 
     // Where the app makes the APK of a newer version. res/xml/update_files.xml
@@ -206,8 +221,19 @@ class MainActivity : FlutterActivity() {
             false
         }
 
-    private companion object {
-        const val ASK = 1
-        const val ASK_OR_OPEN_SETTINGS = 2
+    companion object {
+        private const val ASK = 1
+        private const val ASK_OR_OPEN_SETTINGS = 2
+
+        // Opens the app from a notification or from the widget.
+        fun open(context: Context, action: String = Intent.ACTION_MAIN): PendingIntent =
+            PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java)
+                    .setAction(action)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
     }
 }

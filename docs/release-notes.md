@@ -16,6 +16,7 @@
 | --- | --- |
 | **Backup** | Save all tasks in a file, for example in Google Drive, and bring them back on any phone. It is on the **More** tab. |
 | **Repeat** | A task can come back every day, every week, or every month. |
+| **Widget** | Your tasks of today on the home screen. Finish them there, without opening the app. Press and hold an empty place on your home screen, tap **Widgets**, and look for **ToDos**. |
 
 ## How to install
 

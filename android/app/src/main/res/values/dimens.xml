@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The widget. TodayWidget.kt uses the last two to find out how many tasks
+         have room on it. -->
+    <dimen name="widget_corners">24dp</dimen>
+    <dimen name="widget_padding">10dp</dimen>
+    <dimen name="widget_task">40dp</dimen>
+</resources>

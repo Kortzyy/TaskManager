@@ -16,7 +16,7 @@ Future<void> main() async {
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   final tasks = await TaskProvider.load();
   final settings = await SettingsProvider.load();
-  final wasOpenedByReminder = await Phone.wasOpenedByReminder();
+  final firstPage = await Phone.firstPage();
   runApp(
     // MultiProvider wraps the entire app so every screen shares the same instance of each provider.
     MultiProvider(
@@ -27,15 +27,16 @@ Future<void> main() async {
           create: (context) => RemindersProvider()..check(),
         ),
       ],
-      child: MyApp(wasOpenedByReminder: wasOpenedByReminder),
+      child: MyApp(firstPage: firstPage),
     ),
   );
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key, this.wasOpenedByReminder = false});
+  const MyApp({super.key, this.firstPage});
 
-  final bool wasOpenedByReminder;
+  // The page that opens on top of the home screen right away.
+  final AppPage? firstPage;
 
   @override
   Widget build(BuildContext context) {
@@ -49,10 +50,10 @@ class MyApp extends StatelessWidget {
       themeAnimationDuration: const Duration(milliseconds: 400),
       themeAnimationCurve: Curves.easeInOutExpo,
       builder: (context, child) => _PhoneBars(child: child!),
-      home: HomeShell(showsNotifications: wasOpenedByReminder),
+      home: HomeShell(firstPage: firstPage),
       // The app opens with the welcome page lying on top of the home screen. A
-      // tap on a reminder skips it.
-      initialRoute: wasOpenedByReminder ? '/' : WelcomeScreen.routeName,
+      // tap on a reminder or on the widget skips it.
+      initialRoute: firstPage == null ? WelcomeScreen.routeName : '/',
       onGenerateRoute: (settings) => settings.name == WelcomeScreen.routeName
           ? WelcomeScreen.route()
           : null,
