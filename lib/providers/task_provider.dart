@@ -15,7 +15,8 @@ class TaskProvider extends ChangeNotifier {
   // The tasks that were kept on the phone the last time.
   static Future<TaskProvider> load() async {
     final provider = TaskProvider(_decode(await Phone.read(_name)));
-    provider._setReminders();
+    provider.timePassed();
+    Phone.setReminders();
     return provider;
   }
 
@@ -58,6 +59,7 @@ class TaskProvider extends ChangeNotifier {
     String note = '',
     DateTime? date,
     TimeOfDay? time,
+    Repeat? repeat,
   }) {
     final task = Task(
       id: _nextId++,
@@ -65,6 +67,7 @@ class TaskProvider extends ChangeNotifier {
       note: note,
       date: date,
       time: time,
+      repeat: repeat,
     );
     _tasks.add(_justSaved(task));
     _changed();
@@ -77,6 +80,7 @@ class TaskProvider extends ChangeNotifier {
     String note = '',
     DateTime? date,
     TimeOfDay? time,
+    Repeat? repeat,
   }) => _replace(
     id,
     (task) => _justSaved(
@@ -86,6 +90,8 @@ class TaskProvider extends ChangeNotifier {
         note: note,
         date: date,
         time: time,
+        repeat: repeat,
+        monthDay: date == task.date ? task.monthDay : null,
         isPinned: task.isPinned,
         isDone: task.isDone,
       ),
@@ -95,8 +101,26 @@ class TaskProvider extends ChangeNotifier {
   void setPinned(int id, {required bool isPinned}) =>
       _replace(id, (task) => task.copyWith(isPinned: isPinned));
 
-  void setDone(int id, {required bool isDone}) =>
-      _replace(id, (task) => task.copyWith(isDone: isDone));
+  // Finishes a task, and adds the next one if it repeats. The other part of the
+  // answer undoes all of that.
+  ({Task? next, VoidCallback undo}) finish(int id) {
+    final task = _tasks.where((task) => task.id == id).firstOrNull;
+    var next = task?.next;
+    if (next != null) {
+      next = _justSaved(next.copyWith(id: _nextId++, isPinned: false));
+      _tasks.add(next);
+    }
+    _replace(id, (task) => task.finished());
+    return (
+      next: next,
+      undo: () {
+        _tasks.removeWhere((other) => other.id == next?.id);
+        _replace(id, (finished) => task ?? finished);
+      },
+    );
+  }
+
+  void reopen(int id) => _replace(id, (task) => task.copyWith(isDone: false));
 
   void _replace(int id, Task Function(Task task) change) {
     final index = _tasks.indexWhere((task) => task.id == id);
@@ -106,10 +130,14 @@ class TaskProvider extends ChangeNotifier {
   }
 
   // When it is too late to remind you one day before, the reminder comes on the
-  // day itself. If that is over as well, there is nothing new to tell you.
+  // day itself. If that is over as well, there is nothing new to tell you. One
+  // day before is never the right moment for a task that you do every day.
   static Task _justSaved(Task task) {
     final now = DateTime.now();
-    final saved = task.copyWith(remindsOnDay: task.isDueSoon(now));
+    var saved = task.atNow(now);
+    saved = saved.copyWith(
+      remindsOnDay: saved.repeat == Repeat.daily || saved.isDueSoon(now),
+    );
     return saved.copyWith(isReminderSeen: saved.isReminded(now));
   }
 
@@ -158,30 +186,25 @@ class TaskProvider extends ChangeNotifier {
     return seen;
   }
 
-  // Time changes the lists too: a reminder comes, or a task becomes overdue.
-  void timePassed() => notifyListeners();
+  // Time changes the lists too: a reminder comes, a task becomes overdue, or the
+  // next one takes the place of a task that you have missed.
+  void timePassed() {
+    final now = DateTime.now();
+    var isChanged = false;
+    for (final (i, task) in _tasks.indexed) {
+      _tasks[i] = task.atNow(now);
+      if (_tasks[i] != task) isChanged = true;
+    }
+    isChanged ? _changed() : notifyListeners();
+  }
 
+  // Once you have seen a task in the app, its notification goes away. This does
+  // that too.
   void _changed() {
     notifyListeners();
     Phone.write(_name, jsonEncode(_tasks));
-    _setReminders();
+    Phone.setReminders();
   }
-
-  // The phone reminds you of these tasks, also when the app is closed. Once you
-  // have seen a task in the app, its notification goes away.
-  void _setReminders() => Phone.setReminders(
-    jsonEncode([
-      for (final task in _tasks)
-        if (!task.isDone && !task.isReminderSeen && task.date != null)
-          {
-            'id': task.id,
-            'title': task.title,
-            'remindAt': task.remindAt!.toIso8601String(),
-            'deadline': task.deadline!.toIso8601String(),
-            'hasTime': task.time != null,
-          },
-    ]),
-  );
 
   static List<Task> _decode(String? text) {
     if (text == null) return const [];

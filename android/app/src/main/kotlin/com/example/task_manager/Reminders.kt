@@ -24,11 +24,12 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-// Shows a notification when it is time for a reminder, also when the app is
-// closed.
+// Shows a notification when it is time to remind you of a task, also when the app
+// is closed.
 //
-// The app keeps the reminders that are still to come, and asks the phone to
-// wake it up for the first one. After showing that, it asks for the next.
+// The app keeps the times of the reminders that are still to come, and asks the
+// phone to wake it up for the first one. After showing that, it asks for the
+// next.
 object Reminders {
     // Opens the app with its page of notifications.
     const val ACTION_OPEN = "com.example.task_manager.OPEN_REMINDERS"
@@ -55,37 +56,13 @@ object Reminders {
     // Whether you have been to the settings since the app was started.
     private var hasOpenedSettings = false
 
-    // A task that you have not been reminded of yet, in the words of
-    // lib/providers/task_provider.dart.
-    private class Reminder(val json: JSONObject) {
-        val id = json.getInt("id")
-        val title: String = json.getString("title")
-        val remindAt = timeOf("remindAt")
-        val deadline = timeOf("deadline")
-        val hasTime = json.getBoolean("hasTime")
+    // Goes by what the tasks say now. The app calls this when it starts, and after
+    // every change.
+    fun update(context: Context) {
+        val reminders = reminders(context)
 
-        // The notification says "Due tomorrow" or "Due today", and this is how
-        // long that is true.
-        val until = if (remindAt < deadline) deadline else midnightAfter(deadline)
-
-        // There is no time zone in it, because 9:00 is 9:00 wherever you are.
-        private fun timeOf(name: String): Long =
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).parse(json.getString(name))!!.time
-
-        private fun midnightAfter(time: Long): Long =
-            Calendar.getInstance().run {
-                timeInMillis = time
-                set(get(Calendar.YEAR), get(Calendar.MONTH), get(Calendar.DATE) + 1, 0, 0, 0)
-                timeInMillis
-            }
-    }
-
-    // Takes over the list of the app.
-    fun replaceAll(context: Context, json: String) {
-        val reminders = read(json)
-
-        // What is gone from the list, you have finished or seen in the app. What
-        // is due later now, you have moved to another day.
+        // The other tasks, you have finished, seen in the app, or moved to another
+        // day.
         val due = reminders.filter { it.remindAt <= now() }.map { it.id }
         val manager = notifications(context)
         for (shown in manager.activeNotifications) {
@@ -94,24 +71,68 @@ object Reminders {
 
         // The time of a reminder can be over because the phone has shown it, but
         // also because the phone has not called the app for it.
-        val waiting = stillToCome(context).map { it.id }
-        showDue(context, reminders.filter { it.remindAt > now() || it.id in waiting })
+        val waiting = stillToCome(context)
+        showDue(context, reminders.filter { it.remindAt > now() || it.isIn(waiting) })
     }
 
     // Shows what has to be shown by now, and waits for the rest.
-    fun showDue(context: Context) = showDue(context, stillToCome(context))
+    fun showDue(context: Context) {
+        val waiting = stillToCome(context)
+        showDue(context, reminders(context).filter { it.isIn(waiting) })
+    }
 
-    private fun showDue(context: Context, reminders: List<Reminder>) {
+    private fun showDue(context: Context, reminders: List<Task>) {
         val (due, later) = reminders.partition { it.remindAt <= now() }
         if (due.isNotEmpty() && isPhoneLate(context)) rememberDelay(context)
         // A phone that was off for a day can be too late.
-        due.filter { it.until > now() }.forEach { show(context, it) }
+        due.filter { until(it) > now() }.forEach { show(context, it) }
 
-        texts(context).edit()
-            .putString(STILL_TO_COME, JSONArray(later.map { it.json }).toString())
-            .apply()
+        val times = later.map {
+            JSONObject().put("id", it.id).put("remindAt", timeFormat().format(Date(it.remindAt)))
+        }
+        texts(context).edit().putString(STILL_TO_COME, JSONArray(times).toString()).apply()
         wakeUpAt(context, later.minOfOrNull { it.remindAt })
     }
+
+    // The tasks to remind you of, with a date for each reminder. One that repeats
+    // is in the list again for its next dates, until one of those reminders is
+    // still to come. So you get them all, even if you never open the app.
+    private fun reminders(context: Context): List<Task> =
+        Task.all(context)
+            .filter { it.hasDate && !it.isDone }
+            .flatMap { task ->
+                val dates = mutableListOf(task)
+                while (dates.last().remindAt <= now()) dates += dates.last().next() ?: break
+                dates
+            }
+            .filterNot { it.isReminderSeen }
+
+    // The first reminder of each task that the phone has not shown yet, by the
+    // number of the task.
+    private fun stillToCome(context: Context): Map<Int, Long> {
+        val times = JSONArray(texts(context).getString(STILL_TO_COME, null) ?: "[]")
+        return List(times.length()) { times.getJSONObject(it) }.associate {
+            it.getInt("id") to timeFormat().parse(it.getString("remindAt"))!!.time
+        }
+    }
+
+    private fun Task.isIn(waiting: Map<Int, Long>) =
+        remindAt >= (waiting[id] ?: Long.MAX_VALUE)
+
+    // There is no time zone in it, because 9:00 is 9:00 wherever you are.
+    private fun timeFormat() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US)
+
+    // The notification says "Due tomorrow" or "Due today", and this is how long
+    // that is true.
+    private fun until(task: Task): Long =
+        if (task.remindAt < task.deadline) task.deadline else midnightAfter(task.deadline)
+
+    private fun midnightAfter(time: Long): Long =
+        Calendar.getInstance().run {
+            timeInMillis = time
+            set(get(Calendar.YEAR), get(Calendar.MONTH), get(Calendar.DATE) + 1, 0, 0, 0)
+            timeInMillis
+        }
 
     // Whether the phone should have called the app before now. This counts from
     // the start of the phone, because its clock can be changed. A phone that was
@@ -200,9 +221,9 @@ object Reminders {
         texts(context).edit().putBoolean(NEEDS_SETTINGS, false).apply()
     }
 
-    private fun show(context: Context, reminder: Reminder) {
+    private fun show(context: Context, task: Task) {
         val notification = if (Build.VERSION.SDK_INT >= 26) {
-            Notification.Builder(context, CHANNEL).setTimeoutAfter(reminder.until - now())
+            Notification.Builder(context, CHANNEL).setTimeoutAfter(until(task) - now())
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(context)
@@ -210,12 +231,12 @@ object Reminders {
                 .setDefaults(Notification.DEFAULT_ALL)
         }
         notifications(context).notify(
-            reminder.id,
+            task.id,
             notification
                 .setSmallIcon(R.drawable.ic_reminder)
                 .setColor(context.getColor(R.color.app_violet))
-                .setContentTitle(reminder.title)
-                .setContentText(whenDue(context, reminder))
+                .setContentTitle(task.title)
+                .setContentText(whenDue(context, task))
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setContentIntent(openApp(context, ACTION_OPEN))
                 .setAutoCancel(true)
@@ -235,10 +256,10 @@ object Reminders {
 
     // "Due tomorrow at 9:00 AM". Without a time, a task is due by midnight at
     // the end of its day.
-    private fun whenDue(context: Context, reminder: Reminder): String {
-        val moment = if (reminder.hasTime) reminder.deadline else reminder.deadline - 1
+    private fun whenDue(context: Context, task: Task): String {
+        val moment = if (task.hasTime) task.deadline else task.deadline - 1
         val day = if (DateUtils.isToday(moment)) "today" else "tomorrow"
-        if (!reminder.hasTime) return "Due $day"
+        if (!task.hasTime) return "Due $day"
         return "Due $day at ${DateFormat.getTimeFormat(context).format(Date(moment))}"
     }
 
@@ -260,14 +281,6 @@ object Reminders {
             manager.createNotificationChannel(channel)
         }
         return manager
-    }
-
-    private fun stillToCome(context: Context) =
-        read(texts(context).getString(STILL_TO_COME, null) ?: "[]")
-
-    private fun read(json: String): List<Reminder> {
-        val list = JSONArray(json)
-        return List(list.length()) { Reminder(list.getJSONObject(it)) }
     }
 
     private fun texts(context: Context) =

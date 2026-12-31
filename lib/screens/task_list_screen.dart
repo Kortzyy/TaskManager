@@ -7,10 +7,10 @@ import '../theme/app_theme.dart';
 import '../utils/date_labels.dart';
 import '../widgets/animated_rows.dart';
 import '../widgets/bell_key.dart';
+import '../widgets/key_track.dart';
 import '../widgets/page_column.dart';
 import '../widgets/search_field.dart';
 import '../widgets/slide_in.dart';
-import '../widgets/sliding_keys.dart';
 import '../widgets/surface.dart';
 import '../widgets/task_row.dart';
 
@@ -81,7 +81,7 @@ class TaskListScreen extends StatelessWidget {
         PageColumn(child: SearchField(controller: search)),
         const SizedBox(height: 12),
         PageColumn(
-          child: _Switch(
+          child: KeyTrack(
             labels: const ['To do', 'Done'],
             counts: [pending, done.length],
             index: showsDone ? 1 : 0,
@@ -127,67 +127,6 @@ class TaskListScreen extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _Switch extends StatelessWidget {
-  const _Switch({
-    required this.labels,
-    required this.counts,
-    required this.index,
-    required this.onSelected,
-  });
-
-  static const _radius = 20.0;
-  static const _padding = 5.0;
-
-  final List<String> labels;
-  final List<int> counts;
-  final int index;
-  final ValueChanged<int> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 58,
-      child: Surface(
-        style: context.surfaces.track,
-        radius: _radius,
-        child: Material(
-          type: MaterialType.transparency,
-          child: Padding(
-            padding: const EdgeInsets.all(_padding),
-            child: MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.4,
-              child: SlidingKeys(
-                index: index,
-                count: labels.length,
-                radius: _radius - _padding,
-                onSelected: onSelected,
-                itemBuilder: (context, i, selected) => Text.rich(
-                  TextSpan(
-                    text: '${labels[i]}  ',
-                    children: [
-                      TextSpan(
-                        text: '${counts[i]}',
-                        style: TextStyle(
-                          color: selected ? context.colors.accentText : null,
-                        ),
-                      ),
-                    ],
-                  ),
-                  maxLines: 1,
-                  style: context.text.title.copyWith(
-                    fontSize: 17,
-                    color: selected ? null : context.colors.textMuted,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -248,8 +187,7 @@ class _Group extends StatelessWidget {
                           // The heading already says when these are due, so
                           // only the time is left to add.
                           caption: switch (group) {
-                            TaskGroup.today =>
-                              task.time?.format(context) ?? 'Any time',
+                            TaskGroup.today => timeLabel(context, task),
                             TaskGroup.noDate => null,
                             _ => dueLabel(context, task, now),
                           },

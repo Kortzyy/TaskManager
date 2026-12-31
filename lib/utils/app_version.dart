@@ -6,7 +6,7 @@
 // flutter run --dart-define=APP_VERSION=1.0.0
 const appVersion = String.fromEnvironment(
   'APP_VERSION',
-  defaultValue: '1.17.0',
+  defaultValue: '1.17.1',
 );
 
 // Whether GitHub has built this app. Then it is exactly the same as the one in

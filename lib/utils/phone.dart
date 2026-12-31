@@ -33,6 +33,10 @@ abstract final class Phone {
 
   static Future<String?> read(String name) => _ask<String>('read', name);
 
+  // Sets the reminders of the tasks that are kept on the phone. They also come
+  // when the app is closed.
+  static Future<void> setReminders() => _ask<void>('setReminders');
+
   // Lets you choose where to keep a file outside the app, and writes a text in
   // it. Says whether that worked. Null if you went back without choosing.
   static Future<bool?> saveFile(String name, String text) =>
@@ -41,11 +45,6 @@ abstract final class Phone {
   // Lets you choose a file, and reads it. Null if you went back without
   // choosing, and empty if the phone can't read it as a text.
   static Future<String?> openFile() => _ask<String>('openFile');
-
-  // Gives the phone the tasks to remind you of. The text is a list in JSON,
-  // which Reminders.kt reads.
-  static Future<void> setReminders(String reminders) =>
-      _ask<void>('setReminders', reminders);
 
   // Whether the app may show notifications. Null if there are none here.
   static Future<bool?> canNotify() => _ask<bool>('canNotify');

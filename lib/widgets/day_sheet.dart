@@ -457,7 +457,7 @@ class _OpenDay extends StatelessWidget {
               TaskRow(
                 key: ValueKey(task.id),
                 task: task,
-                caption: task.time?.format(context) ?? 'Any time',
+                caption: timeLabel(context, task),
                 isOverdue: task.isOverdue(now),
               ),
           ],
