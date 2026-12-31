@@ -53,6 +53,7 @@ class Task {
     this.isDone = false,
     this.remindsOnDay = false,
     this.isReminderSeen = false,
+    this.snoozedTo,
   });
 
   final int id;
@@ -79,6 +80,9 @@ class Task {
   // Whether you have opened the notifications since the reminder came.
   final bool isReminderSeen;
 
+  // When to remind you again, after a tap on Snooze in a notification.
+  final DateTime? snoozedTo;
+
   // The moment the task becomes overdue. A task without a time is due by the
   // end of its day.
   DateTime? get deadline {
@@ -94,7 +98,8 @@ class Task {
   DateTime? get dueSoonAt => _momentBefore(days: 1);
 
   // The moment of the reminder.
-  DateTime? get remindAt => remindsOnDay ? _momentBefore(days: 0) : dueSoonAt;
+  DateTime? get remindAt =>
+      snoozedTo ?? (remindsOnDay ? _momentBefore(days: 0) : dueSoonAt);
 
   DateTime? _momentBefore({required int days}) {
     final date = this.date;
@@ -149,13 +154,16 @@ class Task {
 
   // The task that counts by now. When you have missed one that repeats, the next
   // one takes its place as soon as that is due within a day. On the day itself,
-  // you can still finish it.
+  // you can still finish it. After a snooze you can do that until the next one
+  // reminds you.
   Task atNow(DateTime now) {
     var task = this;
     final today = DateUtils.dateOnly(now);
     while (!isDone && (task.date?.isBefore(today) ?? false)) {
       final next = task.next;
-      if (next == null || !next.isDueSoon(now)) break;
+      if (next == null) break;
+      final isSnoozed = task.snoozedTo != null;
+      if (!(isSnoozed ? next.isReminded(now) : next.isDueSoon(now))) break;
       task = next;
     }
     return task;
@@ -213,6 +221,7 @@ class Task {
     bool? isDone,
     bool? remindsOnDay,
     bool? isReminderSeen,
+    bool keepsSnooze = true,
   }) => Task(
     id: id ?? this.id,
     title: title,
@@ -225,6 +234,7 @@ class Task {
     isDone: isDone ?? this.isDone,
     remindsOnDay: remindsOnDay ?? this.remindsOnDay,
     isReminderSeen: isReminderSeen ?? this.isReminderSeen,
+    snoozedTo: keepsSnooze ? snoozedTo : null,
   );
 
   // A task as it is kept on the phone. The date and the time are parts of a
@@ -241,6 +251,8 @@ class Task {
     if (isDone) 'done': true,
     if (remindsOnDay) 'onDay': true,
     if (isReminderSeen) 'seen': true,
+    if (snoozedTo case final to?)
+      'snooze': [to.year, to.month, to.day, to.hour, to.minute],
   };
 
   // Null if this is not a task.
@@ -281,6 +293,17 @@ class Task {
         isDone: task['done'] == true,
         remindsOnDay: task['onDay'] == true,
         isReminderSeen: task['seen'] == true,
+        snoozedTo: switch (task['snooze']) {
+          [
+            final int year,
+            final int month,
+            final int day,
+            final int hour,
+            final int minute,
+          ] =>
+            DateTime(year, month, day, hour, minute),
+          _ => null,
+        },
       );
     }
     return null;

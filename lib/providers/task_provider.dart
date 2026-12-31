@@ -15,7 +15,7 @@ class TaskProvider extends ChangeNotifier {
   // The tasks that were kept on the phone the last time.
   static Future<TaskProvider> load() async {
     final provider = TaskProvider(_decode(await Phone.read(_name)));
-    Phone.onTasksChanged(provider._changedByWidget);
+    Phone.onTasksChanged(provider._changedOutside);
     provider.timePassed();
     Phone.refresh();
     return provider;
@@ -98,6 +98,9 @@ class TaskProvider extends ChangeNotifier {
         monthDay: date == task.date ? task.monthDay : null,
         isPinned: task.isPinned,
         isDone: task.isDone,
+        snoozedTo: date == task.date && time == task.time
+            ? task.snoozedTo
+            : null,
       ),
     ),
   );
@@ -106,7 +109,8 @@ class TaskProvider extends ChangeNotifier {
       _replace(id, (task) => task.copyWith(isPinned: isPinned));
 
   // Finishes a task, and adds the next one if it repeats. The other part of the
-  // answer undoes all of that. Tasks.kt does the same for the widget.
+  // answer undoes all of that. Tasks.kt does the same for the widget and for a
+  // reminder.
   ({Task? next, VoidCallback undo}) finish(int id) {
     final task = _tasks.where((task) => task.id == id).firstOrNull;
     var next = task?.next;
@@ -135,12 +139,14 @@ class TaskProvider extends ChangeNotifier {
 
   // When it is too late to remind you one day before, the reminder comes on the
   // day itself. If that is over as well, there is nothing new to tell you. One
-  // day before is never the right moment for a task that you do every day.
+  // day before is never the right moment for a task that you do every day. A
+  // snooze stays until it is over.
   static Task _justSaved(Task task) {
     final now = DateTime.now();
     var saved = task.atNow(now);
     saved = saved.copyWith(
       remindsOnDay: saved.repeat == Repeat.daily || saved.isDueSoon(now),
+      keepsSnooze: saved.snoozedTo?.isAfter(now) ?? false,
     );
     return saved.copyWith(isReminderSeen: saved.isReminded(now));
   }
@@ -211,7 +217,7 @@ class TaskProvider extends ChangeNotifier {
   }
 
   // The phone has already saved these tasks.
-  void _changedByWidget(String tasks) {
+  void _changedOutside(String tasks) {
     _tasks = _decode(tasks);
     _nextId = math.max(_nextId, _idAfter(_tasks));
     notifyListeners();

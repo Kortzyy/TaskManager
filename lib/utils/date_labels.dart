@@ -53,16 +53,17 @@ String dueLabel(BuildContext context, Task task, DateTime now) {
   final time = task.time;
   // When this takes two lines, the day is on the first one, and the time on
   // the second one.
-  String keepTogether(String words) => words.replaceAll(' ', '\u00A0');
   final label = [
-    keepTogether(relativeDay(date, now)),
-    if (time != null) keepTogether('at ${time.format(context)}'),
+    _keepTogether(relativeDay(date, now)),
+    if (time != null) _keepTogether('at ${time.format(context)}'),
   ].join(' ');
   return _withRepeat(
     task,
     task.isOverdue(now) ? 'Was due ${inSentence(label)}' : label,
   );
 }
+
+String _keepTogether(String words) => words.replaceAll(' ', '\u00A0');
 
 // "9:00 AM", or "Any time · Daily", for a place that already has the day.
 String timeLabel(BuildContext context, Task task) =>
@@ -89,10 +90,15 @@ String _nth(int day) => switch (day) {
   _ => '${day}th',
 };
 
-// "Due tomorrow at 9:00 AM", or "Was due yesterday".
+// "Due tomorrow at 9:00 AM", or "Was due yesterday". After a snooze, the next line
+// says when the reminder comes back.
 String reminderLabel(BuildContext context, Task task, DateTime now) {
   final label = dueLabel(context, task, now);
-  return task.isOverdue(now) ? label : 'Due ${inSentence(label)}';
+  final due = task.isOverdue(now) ? label : 'Due ${inSentence(label)}';
+  final snoozedTo = task.snoozedTo;
+  if (snoozedTo == null || !snoozedTo.isAfter(now)) return due;
+  final time = TimeOfDay.fromDateTime(snoozedTo).format(context);
+  return '$due\nSnoozed until ${_keepTogether(time)}';
 }
 
 DateTime addDays(DateTime date, int days) =>

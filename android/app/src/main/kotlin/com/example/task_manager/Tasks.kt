@@ -1,13 +1,18 @@
 package com.example.task_manager
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
+import android.text.format.DateUtils
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
 import org.json.JSONException
 
-// All tasks that the app keeps on the phone. The widget can change them while the
-// app is closed, and that has to do the same as lib/providers/task_provider.dart.
+// All tasks that the app keeps on the phone. The widget and the reminders can
+// change them while the app is closed, and that has to do the same as
+// lib/providers/task_provider.dart.
 object Tasks {
     // The same name as in that file.
     private const val NAME = "tasks"
@@ -42,6 +47,11 @@ object Tasks {
         tasks.map { if (it == task) task.reopened() else it }
     }
 
+    // Reminds you of a task again in one hour.
+    fun snooze(context: Context, id: Int) = change(context, id) { task, tasks, now ->
+        tasks.map { if (it == task) task.snoozed(now + DateUtils.HOUR_IN_MILLIS) else it }
+    }
+
     // [change] makes a new list out of the task with this id and all tasks.
     private fun change(
         context: Context,
@@ -65,6 +75,25 @@ object Tasks {
         TodayWidget.update(context)
     }
 }
+
+// A tap or an alarm that calls a part of the app, also while the app is closed.
+fun callTo(
+    context: Context,
+    receiver: Class<out BroadcastReceiver>,
+    action: String? = null,
+    task: Int = 0,
+): PendingIntent = PendingIntent.getBroadcast(
+    context,
+    task,
+    Intent(context, receiver).setAction(action).putExtra(TASK, task),
+    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+)
+
+// Which task it is about.
+val Intent.task: Int
+    get() = getIntExtra(TASK, 0)
+
+private const val TASK = "task"
 
 // The texts that lib/utils/phone.dart reads and writes.
 val Context.savedTexts: SharedPreferences

@@ -1,7 +1,6 @@
 package com.example.task_manager
 
 import android.app.AlarmManager
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -23,14 +22,13 @@ import java.util.Locale
 // when the clock is changed. After that, the widget is drawn again.
 class TodayWidget : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val id = intent.getIntExtra(TASK, 0)
         when (intent.action) {
             ACTION_FINISH -> {
-                justFinished += id
-                Tasks.finish(context, id)
+                justFinished += intent.task
+                Tasks.finish(context, intent.task)
             }
 
-            ACTION_REOPEN -> Tasks.reopen(context, id)
+            ACTION_REOPEN -> Tasks.reopen(context, intent.task)
 
             else -> {
                 justFinished.clear()
@@ -70,7 +68,6 @@ class TodayWidget : BroadcastReceiver() {
 
         private const val ACTION_FINISH = "com.example.task_manager.FINISH"
         private const val ACTION_REOPEN = "com.example.task_manager.REOPEN"
-        private const val TASK = "task"
 
         // These are in dp, for the normal size of text. A widget that doesn't say
         // how high it is gets the height from today_widget.xml.
@@ -101,7 +98,12 @@ class TodayWidget : BroadcastReceiver() {
                 )
                 manager.updateAppWidget(widget, views)
             }
-            drawAgainAt(context, nextChange(tasks, now).takeIf { widgets.isNotEmpty() })
+            val again = callTo(context, TodayWidget::class.java)
+            if (widgets.isEmpty()) {
+                context.getSystemService(AlarmManager::class.java).cancel(again)
+            } else {
+                Reminders.callAt(context, nextChange(tasks, now), again)
+            }
         }
 
         private fun draw(context: Context, tasks: List<Task>, now: Long, height: Int): RemoteViews {
@@ -167,7 +169,10 @@ class TodayWidget : BroadcastReceiver() {
                 R.id.check,
                 "Mark \"${task.title}\" as ${if (task.isDone) "not done" else "done"}",
             )
-            views.setOnClickPendingIntent(R.id.check, callThis(context, action, task.id))
+            views.setOnClickPendingIntent(
+                R.id.check,
+                callTo(context, TodayWidget::class.java, action, task.id),
+            )
 
             views.setTextViewText(R.id.title, task.title)
             views.setTextColor(R.id.title, if (task.isDone) look.mutedText else look.text)
@@ -207,29 +212,10 @@ class TodayWidget : BroadcastReceiver() {
         private fun nextChange(tasks: List<Task>, now: Long): Long {
             if (justFinished.isNotEmpty()) return now + MOMENT
             return tasks.filterNot { it.isDone }
-                .flatMap { listOfNotNull(it.deadline, it.next()?.dueSoonAt) }
+                .flatMap { listOfNotNull(it.deadline, it.next()?.dueSoonAt, it.next()?.remindAt) }
                 .plus(Reminders.midnightAfter(now))
                 .filter { it > now }
                 .min()
         }
-
-        private fun drawAgainAt(context: Context, time: Long?) {
-            val alarms = context.getSystemService(AlarmManager::class.java)
-            val again = callThis(context)
-            when {
-                time == null -> alarms.cancel(again)
-                // This doesn't wake up the phone. It can wait until you look at it.
-                Reminders.canBeExact(alarms) -> alarms.setExact(AlarmManager.RTC, time, again)
-                else -> alarms.set(AlarmManager.RTC, time, again)
-            }
-        }
-
-        private fun callThis(context: Context, action: String? = null, task: Int = 0) =
-            PendingIntent.getBroadcast(
-                context,
-                task,
-                Intent(context, TodayWidget::class.java).setAction(action).putExtra(TASK, task),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
     }
 }

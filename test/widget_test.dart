@@ -168,9 +168,9 @@ class FakePhone {
 
   Future<void> tapAddOnWidget() => _tell('openPage', 'newTask');
 
-  // Somebody finishes a task on the widget. Tasks.kt saves the tasks, and then it
-  // tells the app.
-  Future<void> changeTasksOnWidget(List<Task> tasks) async {
+  // Somebody finishes a task on the widget or in a notification. Tasks.kt saves the
+  // tasks, and then it tells the app.
+  Future<void> changeTasks(List<Task> tasks) async {
     texts['tasks'] = jsonEncode(tasks);
     await _tell('tasksChanged', texts['tasks']!);
   }
@@ -1605,6 +1605,37 @@ void main() {
     expect(find.text(dueAtMidnight), findsOneWidget);
   });
 
+  testWidgets('a snoozed reminder is new when it comes back', (tester) async {
+    final now = DateTime.now();
+    Task snoozed(int id, {required int minutes}) => Task(
+      id: id,
+      title: 'Task $id',
+      date: addDays(today, 1),
+      time: midnight,
+      snoozedTo: now.add(Duration(minutes: minutes)),
+    );
+    final waiting = snoozed(1, minutes: 30);
+    final provider = await openApp(
+      tester,
+      tasks: [waiting, snoozed(2, minutes: -5)],
+    );
+    await tester.tap(find.bySemanticsLabel('Notifications, 1 new'));
+    await tester.pumpAndSettle();
+    final time = TimeOfDay.fromDateTime(waiting.snoozedTo!);
+    final label = time.format(tester.element(find.text('Task 1')));
+    expect(
+      find.text(
+        '$dueAtMidnight\nSnoozed until ${label.replaceAll(' ', '\u00A0')}',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text(dueAtMidnight), findsOneWidget);
+    expect(
+      [for (final task in provider.tasks) task.isReminderSeen],
+      [false, true],
+    );
+  });
+
   testWidgets('the key on the widget opens a new task for today', (
     tester,
   ) async {
@@ -1666,7 +1697,7 @@ void main() {
     provider.addListener(() => changes++);
 
     final next = plants.next!.copyWith(id: 1);
-    await phone.changeTasksOnWidget([plants.finished(), next]);
+    await phone.changeTasks([plants.finished(), next]);
     expect(changes, 1);
     expect([for (final task in provider.tasks) task.isDone], [true, false]);
     provider.addTask('Bake a cake');
@@ -2484,6 +2515,59 @@ void main() {
     provider.editTask(0, 'Overdue', date: today, time: midnight);
     expect(task().isReminderSeen, isTrue);
     expect(provider.newReminders(DateTime.now()), 0);
+  });
+
+  test('a snooze moves the reminder of a task, and not the next one', () {
+    // What Tasks.kt writes when you tap Snooze at 11:10 PM.
+    final json = {
+      'id': 1,
+      'title': 'Floss',
+      'date': [2027, 3, 1],
+      'time': [23, 0],
+      'repeat': 'daily',
+      'onDay': true,
+      'snooze': [2027, 3, 2, 0, 10],
+    };
+    final task = Task.fromJson(json)!;
+    expect(task.toJson(), json);
+    expect(task.isReminded(DateTime(2027, 3, 2, 0, 9)), isFalse);
+    expect(task.isReminded(DateTime(2027, 3, 2, 0, 10)), isTrue);
+
+    // It is still about yesterday, until the next one reminds you.
+    expect(task.atNow(DateTime(2027, 3, 2, 22, 59)), same(task));
+    final next = task.atNow(DateTime(2027, 3, 2, 23));
+    expect(next.date, DateTime(2027, 3, 2));
+    expect(next.remindAt, DateTime(2027, 3, 2, 23));
+    expect(task.finished().snoozedTo, isNull);
+  });
+
+  test('a snooze stays when you change what a task says', () {
+    final now = DateTime.now();
+    final soon = now.add(const Duration(minutes: 30));
+    Task edit(Task task, String title, {DateTime? date}) {
+      final provider = TaskProvider([task])
+        ..editTask(task.id, title, date: date ?? task.date, time: task.time);
+      addTearDown(provider.dispose);
+      return provider.tasks.single;
+    }
+
+    Task call(DateTime snoozedTo) => Task(
+      id: 1,
+      title: 'Call',
+      date: today,
+      time: midnight,
+      snoozedTo: snoozedTo,
+    );
+    final changed = edit(call(soon), 'Call the dentist');
+    expect((changed.title, changed.remindAt), ('Call the dentist', soon));
+    expect(changed.isReminderSeen, isFalse);
+
+    // On another day, the reminder starts again.
+    final later = addDays(today, 5);
+    expect(edit(call(soon), 'Call', date: later).remindAt, addDays(today, 4));
+    // One that has come back is over.
+    final over = edit(call(now), 'Call the dentist');
+    expect((over.snoozedTo, over.isReminderSeen), (null, true));
   });
 
   test('the version in the app is the version in pubspec.yaml', () {
