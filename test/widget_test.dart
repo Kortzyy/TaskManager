@@ -121,7 +121,9 @@ class FakePhone {
         reminders = [
           for (final json in jsonDecode(texts['tasks'] ?? '[]') as List)
             if (Task.fromJson(json) case final task?
-                when task.date != null && !task.isDone && !task.isReminderSeen)
+                when task.remindAt != null &&
+                    !task.isDone &&
+                    !task.isReminderSeen)
               task.title,
         ];
       case 'canNotify':
@@ -277,7 +279,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  // A text field, by the words that it shows while it is empty.
   Future<void> scrollTo(WidgetTester tester, String text) async {
     await tester.ensureVisible(find.text(text, skipOffstage: false));
     await tester.pumpAndSettle();
@@ -289,6 +290,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> tapButton(WidgetTester tester, String tooltip) async {
+    await tester.ensureVisible(find.byTooltip(tooltip));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(tooltip));
+    await tester.pumpAndSettle();
+  }
+
+  // A text field, by the words that it shows while it is empty.
   Finder field(String hint) => find.byWidgetPredicate(
     (widget) => widget is TextField && widget.decoration?.hintText == hint,
   );
@@ -2082,7 +2091,7 @@ void main() {
     expect(task.isReminderSeen, isFalse);
     expect((noDate.date, noDate.isDone), (null, false));
     expect((finished.date, finished.isDone), (today, true));
-    expect((finished.remindsOnDay, finished.isReminderSeen), (true, true));
+    expect((finished.remindsOnTime, finished.isReminderSeen), (true, true));
 
     // A new task gets a number of its own.
     second.addTask('One more');
@@ -2238,6 +2247,7 @@ void main() {
     DateTime date, {
     TimeOfDay? time,
     int? monthDay,
+    Reminder? reminder,
   }) => Task(
     id: 4,
     title: 'Again',
@@ -2245,6 +2255,7 @@ void main() {
     time: time,
     repeat: repeat,
     monthDay: monthDay,
+    reminder: reminder,
     isPinned: true,
     isReminderSeen: true,
   );
@@ -2307,6 +2318,38 @@ void main() {
         DateTime(2027, 2, 27, 9),
         DateTime(2027, 2, 28),
       ),
+      // With a reminder of your own, this doesn't have to wait for that.
+      for (final reminder in [Reminder.none, Reminder.oneHour])
+        for (final (now, date) in [
+          (DateTime(2027, 3, 7, 7, 59), DateTime(2027, 3, 1)),
+          (DateTime(2027, 3, 7, 8), DateTime(2027, 3, 8)),
+        ])
+          (
+            repeating(
+              Repeat.weekly,
+              DateTime(2027, 3, 1),
+              time: eight,
+              reminder: reminder,
+            ),
+            now,
+            date,
+          ),
+      // The reminder before midnight is about the next day.
+      for (final (now, date) in [
+        (DateTime(2027, 3, 1, 23, 29), DateTime(2027, 3, 1)),
+        (DateTime(2027, 3, 1, 23, 30), DateTime(2027, 3, 2)),
+        (DateTime(2027, 3, 9, 12), DateTime(2027, 3, 9)),
+      ])
+        (
+          repeating(
+            Repeat.daily,
+            DateTime(2027, 3, 1),
+            time: const TimeOfDay(hour: 0, minute: 30),
+            reminder: Reminder.oneHour,
+          ),
+          now,
+          date,
+        ),
       (Task(id: 1, title: 'Once', date: DateTime(2027)), DateTime(2028), null),
     ]) {
       final current = task.atNow(now);
@@ -2316,8 +2359,12 @@ void main() {
         expect(current, same(task), reason: reason);
       } else {
         expect((current.id, current.isPinned), (task.id, true));
+        expect(current.reminder, task.reminder);
         expect(current.isReminderSeen, isFalse);
-        expect(current.remindsOnDay, task.repeat == Repeat.daily);
+        expect(
+          current.remindsOnTime,
+          task.repeat == Repeat.daily && task.reminder == null,
+        );
       }
     }
   });
@@ -2347,7 +2394,7 @@ void main() {
     await tester.pumpAndSettle();
     final first = provider.tasks.single;
     expect((first.date, first.repeat), (today, Repeat.daily));
-    expect(first.remindsOnDay, isTrue);
+    expect(first.remindsOnTime, isTrue);
 
     // The card in front is the next one now, and the finished one is a task
     // like any other.
@@ -2414,8 +2461,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Every month on the 27th'), findsOneWidget);
     await tapKey(tester, 'Never');
-    await tester.tap(find.byTooltip('Close'));
-    await tester.pumpAndSettle();
+    await tapButton(tester, 'Close');
     expect(find.text('Discard your changes?'), findsOneWidget);
   });
 
@@ -2485,6 +2531,167 @@ void main() {
     final task = Task(id: 0, title: '', date: DateTime(2026, 12, 31));
     expect(task.isReminded(DateTime(2026, 12, 30, 8, 59)), isFalse);
     expect(task.isReminded(DateTime(2026, 12, 30, 9)), isTrue);
+  });
+
+  test('a reminder comes as long before the task as you want', () {
+    const evening = TimeOfDay(hour: 18, minute: 30);
+    for (final (reminder, withTime, withoutTime) in [
+      (Reminder.none, null, null),
+      (Reminder.onTime, DateTime(2027, 1, 1, 18, 30), DateTime(2027, 1, 1, 9)),
+      // Without a time, these two mean nothing.
+      (
+        Reminder.tenMinutes,
+        DateTime(2027, 1, 1, 18, 20),
+        DateTime(2026, 12, 31, 9),
+      ),
+      (
+        Reminder.oneHour,
+        DateTime(2027, 1, 1, 17, 30),
+        DateTime(2026, 12, 31, 9),
+      ),
+      (
+        Reminder.oneDay,
+        DateTime(2026, 12, 31, 18, 30),
+        DateTime(2026, 12, 31, 9),
+      ),
+    ]) {
+      for (final (time, moment) in [(evening, withTime), (null, withoutTime)]) {
+        final task = const Task(
+          id: 0,
+          title: '',
+        ).edited('Call', date: DateTime(2027), time: time, reminder: reminder);
+        final json = task.toJson();
+        expect(task.remindAt, moment, reason: '$json');
+        expect(Task.fromJson(jsonDecode(jsonEncode(json)))!.toJson(), json);
+        expect(task.isReminded(DateTime(2026)), isFalse);
+        expect(task.isReminded(DateTime(2028)), moment != null);
+      }
+    }
+    // Of a daily task, one day before is the day of the one before it.
+    final daily = const Task(id: 0, title: '').edited(
+      'Walk',
+      date: DateTime(2027),
+      repeat: Repeat.daily,
+      reminder: Reminder.oneDay,
+    );
+    expect((daily.reminder, daily.wantedReminder), (null, Reminder.onTime));
+    // Something that only a newer version knows.
+    final newer = {...daily.toJson(), 'reminder': 'oneYear'};
+    expect(Task.fromJson(newer)!.reminder, isNull);
+  });
+
+  test('a reminder of your own that would be over comes on time', () {
+    final due = DateTime(2027, 3, 2, 15);
+    final bus = const Task(id: 0, title: '').edited(
+      'Take the bus',
+      date: DateUtils.dateOnly(due),
+      time: TimeOfDay.fromDateTime(due),
+      reminder: Reminder.oneHour,
+    );
+    for (final (now, remindAt, isSeen) in [
+      (DateTime(2027, 3, 2, 13, 59), DateTime(2027, 3, 2, 14), false),
+      (DateTime(2027, 3, 2, 14), due, false),
+      (due, due, true),
+    ]) {
+      final saved = bus.savedAt(now);
+      expect((saved.remindAt, saved.isReminderSeen), (remindAt, isSeen));
+      // On another day, it comes one hour before again.
+      final moved = saved
+          .edited(
+            saved.title,
+            date: DateTime(2027, 3, 9),
+            time: saved.time,
+            reminder: saved.reminder,
+          )
+          .savedAt(now);
+      expect(moved.remindAt, DateTime(2027, 3, 9, 14));
+      expect(moved.isReminderSeen, isFalse);
+    }
+
+    // What you can choose a quarter of an hour before.
+    final now = DateTime(2027, 3, 2, 14, 45);
+    List<Reminder> choices(Task task) => [
+      for (final reminder in Reminder.values)
+        if (task.canHave(reminder, now)) reminder,
+    ];
+    expect(choices(bus), [Reminder.none, Reminder.onTime, Reminder.tenMinutes]);
+    // One that repeats can have the others from its next date on.
+    final weekly = bus
+        .edited(
+          'Take the bus',
+          date: bus.date,
+          time: bus.time,
+          repeat: Repeat.weekly,
+          reminder: Reminder.oneHour,
+        )
+        .savedAt(now);
+    expect(choices(weekly), Reminder.values);
+    expect(weekly.nextReminder(now), due);
+    expect(weekly.nextReminder(due), DateTime(2027, 3, 9, 14));
+    expect(bus.savedAt(now).nextReminder(due), isNull);
+  });
+
+  testWidgets('a task can have a reminder of its own', (tester) async {
+    final phone = FakePhone(tester);
+    final due = addDays(today, 3);
+    final provider = await openApp(
+      tester,
+      tasks: [
+        Task(
+          id: 1,
+          title: 'Take the bus',
+          date: due,
+          time: const TimeOfDay(hour: 18, minute: 30),
+        ),
+      ],
+    );
+    await openTab(tester, 'All');
+
+    // The words next to "Reminder" say when it comes.
+    void expectReminder(int daysBefore, String time) {
+      final day = relativeDay(addDays(due, -daysBefore), today);
+      final words = '$day at $time'.replaceAll('\u00A0', ' ');
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Text && widget.data?.replaceAll('\u00A0', ' ') == words,
+        ),
+        findsOneWidget,
+        reason: words,
+      );
+    }
+
+    await tapButton(tester, 'Edit "Take the bus"');
+    expectReminder(1, '6:30 PM');
+    await tapKey(tester, 'On time');
+    expectReminder(0, '6:30 PM');
+    await tapKey(tester, '10 min');
+    expectReminder(0, '6:20 PM');
+    // Closing the page would lose that.
+    await tapButton(tester, 'Close');
+    await tapKey(tester, 'Keep editing');
+    await tapKey(tester, '1 hour');
+    expectReminder(0, '5:30 PM');
+    await tapKey(tester, 'Save changes');
+    expect(provider.tasks.single.reminder, Reminder.oneHour);
+    expect(phone.reminders, ['Take the bus']);
+
+    // Without a time, one hour before means nothing, and you can't choose it.
+    await tapButton(tester, 'Edit "Take the bus"');
+    expectReminder(0, '5:30 PM');
+    await tapButton(tester, 'Any time');
+    expectReminder(1, '9:00 AM');
+    await tapKey(tester, '1 hour');
+    expectReminder(1, '9:00 AM');
+    await tapKey(tester, 'None');
+    expect(find.text('None'), findsNWidgets(2));
+    await tapKey(tester, 'Save changes');
+    expect(provider.tasks.single.reminder, Reminder.none);
+    expect(phone.reminders, isEmpty);
+
+    // It is still on the page behind the bell when it is due soon.
+    expect(provider.dueSoon(due), hasLength(1));
+    expect(provider.newReminders(due), 0);
   });
 
   test('a reminder that would be over comes on the day itself', () {

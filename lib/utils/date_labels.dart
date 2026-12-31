@@ -50,18 +50,24 @@ String inSentence(String label) => label.replaceFirstMapped(
 String dueLabel(BuildContext context, Task task, DateTime now) {
   final date = task.date;
   if (date == null) return 'No date';
-  final time = task.time;
-  // When this takes two lines, the day is on the first one, and the time on
-  // the second one.
-  final label = [
-    _keepTogether(relativeDay(date, now)),
-    if (time != null) _keepTogether('at ${time.format(context)}'),
-  ].join(' ');
+  final label = dayAndTime(context, date, task.time, now);
   return _withRepeat(
     task,
     task.isOverdue(now) ? 'Was due ${inSentence(label)}' : label,
   );
 }
+
+// "Today at 9:00 AM", or only the day. When this takes two lines, the time is on
+// the second one.
+String dayAndTime(
+  BuildContext context,
+  DateTime date,
+  TimeOfDay? time,
+  DateTime now,
+) => [
+  _keepTogether(relativeDay(date, now)),
+  if (time != null) _keepTogether('at ${time.format(context)}'),
+].join(' ');
 
 String _keepTogether(String words) => words.replaceAll(' ', '\u00A0');
 
@@ -95,10 +101,16 @@ String _nth(int day) => switch (day) {
 String reminderLabel(BuildContext context, Task task, DateTime now) {
   final label = dueLabel(context, task, now);
   final due = task.isOverdue(now) ? label : 'Due ${inSentence(label)}';
+  final snooze = snoozeLabel(context, task, now);
+  return snooze == null ? due : '$due\n$snooze';
+}
+
+// "Snoozed until 9:00 AM". Null if the task isn't snoozed.
+String? snoozeLabel(BuildContext context, Task task, DateTime now) {
   final snoozedTo = task.snoozedTo;
-  if (snoozedTo == null || !snoozedTo.isAfter(now)) return due;
+  if (snoozedTo == null || !snoozedTo.isAfter(now)) return null;
   final time = TimeOfDay.fromDateTime(snoozedTo).format(context);
-  return '$due\nSnoozed until ${_keepTogether(time)}';
+  return 'Snoozed until ${_keepTogether(time)}';
 }
 
 DateTime addDays(DateTime date, int days) =>

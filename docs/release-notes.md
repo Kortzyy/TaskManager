@@ -18,6 +18,7 @@
 | **Repeat** | A task can come back every day, every week, or every month. |
 | **Widget** | Your tasks of today on the home screen. Finish them there, without opening the app. Press and hold an empty place on your home screen, tap **Widgets**, and look for **ToDos**. |
 | **Done and Snooze** | Finish a task right from its reminder, or let the reminder come back in one hour. |
+| **Your own reminder** | Choose for every task when it reminds you: one day, one hour, or 10 minutes before, on time, or not at all. |
 
 ## How to install
 

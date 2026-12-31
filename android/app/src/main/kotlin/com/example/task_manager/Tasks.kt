@@ -37,9 +37,10 @@ object Tasks {
         }
     }
 
-    // Finishes a task, and adds the next one if it repeats.
-    fun finish(context: Context, id: Int) = change(context, id) { task, tasks, now ->
-        val next = task.next()?.asNew(tasks.maxOf { it.id } + 1, now)
+    // Finishes a task, and adds the next one if it repeats. The reminder of that
+    // one is still to come, or it would have taken the place of this task.
+    fun finish(context: Context, id: Int) = change(context, id) { task, tasks, _ ->
+        val next = task.next()?.asNew(tasks.maxOf { it.id } + 1)
         tasks.map { if (it == task) task.finished() else it } + listOfNotNull(next)
     }
 

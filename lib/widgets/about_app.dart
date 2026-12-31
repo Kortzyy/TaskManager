@@ -46,7 +46,7 @@ class AboutApp extends StatelessWidget {
           const SizedBox(height: 16),
           Text(
             'A to-do list that you cross out with your finger. It reminds you '
-            'one day before a task is due.',
+            'before a task is due.',
             style: text.caption.copyWith(height: 1.45),
           ),
           const SizedBox(height: 20),

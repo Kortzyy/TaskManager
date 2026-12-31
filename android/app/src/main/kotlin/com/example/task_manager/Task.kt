@@ -23,6 +23,16 @@ class Task(private val json: JSONObject) {
     // The hour and the minute.
     private val time = numbers("time", 2)
 
+    // How many minutes before the task is due you want to be reminded. Null if you
+    // don't want that.
+    private val wantedMinutes = when (json.optString("reminder")) {
+        "none" -> null
+        "onTime" -> 0
+        "tenMinutes" -> 10
+        "oneHour" -> 60
+        else -> if (repeat == "daily") 0 else ONE_DAY
+    }
+
     // All five of them, for when to remind you again.
     private val snooze = numbers("snooze", 5)
 
@@ -41,10 +51,9 @@ class Task(private val json: JSONObject) {
     val noon: Long
         get() = moment(12, 0)
 
-    // One day before the task is due. Without a time, that is in the morning of
-    // the day before.
+    // One day before the task is due.
     val dueSoonAt: Long
-        get() = momentBefore(days = 1)
+        get() = momentBefore(ONE_DAY)
 
     // The moment of the reminder.
     val remindAt: Long
@@ -54,16 +63,19 @@ class Task(private val json: JSONObject) {
                 GregorianCalendar(year, month - 1, day, hour, minute).timeInMillis
             }
 
-            json.optBoolean("onDay") -> momentBefore(days = 0)
-            else -> dueSoonAt
+            json.optBoolean("onDay") -> momentBefore(0)
+            wantedMinutes != null -> momentBefore(wantedMinutes)
+            else -> NEVER
         }
 
-    private fun momentBefore(days: Int) = moment(time?.get(0) ?: 9, time?.get(1) ?: 0, days)
+    // For a task without a time, that is in the morning.
+    private fun momentBefore(minutes: Int) =
+        moment(time?.get(0) ?: 9, (time?.get(1) ?: 0) - minutes)
 
     // There is no time zone in it, because 9:00 is 9:00 wherever you are.
-    private fun moment(hour: Int, minute: Int, daysBefore: Int = 0): Long {
+    private fun moment(hour: Int, minute: Int): Long {
         val (year, month, day) = date!!
-        return GregorianCalendar(year, month - 1, day - daysBefore, hour, minute).timeInMillis
+        return GregorianCalendar(year, month - 1, day, hour, minute).timeInMillis
     }
 
     // The same task on its next date. Null if it doesn't repeat.
@@ -83,7 +95,7 @@ class Task(private val json: JSONObject) {
         return copy(
             "date" to JSONArray(nextDate),
             "monthDay" to monthDay.takeIf { repeat == "monthly" && it != nextDay },
-            "onDay" to (repeat == "daily"),
+            "onDay" to (wantedMinutes == 0),
             "seen" to false,
             "snooze" to null,
         )
@@ -91,13 +103,14 @@ class Task(private val json: JSONObject) {
 
     // The task that counts by now. When you have missed one that repeats, the
     // next one takes its place as soon as that is due within a day. On the day
-    // itself, you can still finish it. After a snooze you can do that until the
-    // next one reminds you.
+    // itself, you can still finish it, and after a snooze too, until the next one
+    // reminds you.
     fun atNow(now: Long): Task {
         var task = this
-        while (!isDone && hasDate && task.moment(24, 0) <= now) {
+        while (!isDone) {
             val next = task.next() ?: break
-            if ((if (task.isSnoozed) next.remindAt else next.dueSoonAt) > now) break
+            val isMissed = !task.isSnoozed && task.moment(24, 0) <= now
+            if (next.remindAt > now && !(isMissed && next.dueSoonAt <= now)) break
             task = next
         }
         return task
@@ -123,13 +136,8 @@ class Task(private val json: JSONObject) {
         return copy("snooze" to JSONArray(numbers), "seen" to false)
     }
 
-    // The same as a new task, which the app saves with _justSaved in
-    // lib/providers/task_provider.dart.
-    fun asNew(id: Int, now: Long): Task {
-        val task = copy("id" to id, "pinned" to false).atNow(now)
-        val saved = task.copy("onDay" to (task.repeat == "daily" || task.dueSoonAt <= now))
-        return saved.copy("seen" to (saved.remindAt <= now))
-    }
+    // The same as a new task.
+    fun asNew(id: Int) = copy("id" to id, "pinned" to false)
 
     // The app doesn't write down what is false or what isn't there.
     private fun copy(vararg changes: Pair<String, Any?>): Task {
@@ -145,4 +153,9 @@ class Task(private val json: JSONObject) {
 
     // As the app keeps it.
     override fun toString() = json.toString()
+
+    companion object {
+        const val NEVER = Long.MAX_VALUE
+        private const val ONE_DAY = 24 * 60
+    }
 }

@@ -23,7 +23,8 @@ import '../widgets/surface.dart';
 import '../widgets/time_dial.dart';
 
 // The page for a new task, and for changing one: a title, a note, and optionally
-// a date, a time, and a repeat. It closes with true when the task has been saved.
+// a date, a time, a repeat, and a reminder. It closes with true when the task has
+// been saved.
 // Uses context.read() to call addTask() or editTask() without listening for
 // changes, since this screen only writes to the Provider, never reads from it.
 class AddTaskScreen extends StatefulWidget {
@@ -110,6 +111,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
   late DateTime? _date = widget.initialDate;
   late TimeOfDay? _time = widget.task?.time;
   late Repeat? _repeat = widget.task?.repeat;
+  late Reminder? _reminder = widget.task?.reminder;
   bool _titleIsMissing = false;
 
   // A new task starts with its title. The keyboard waits until the page is fully
@@ -141,7 +143,8 @@ class _AddTaskScreenState extends State<AddTaskScreen>
 
   void _setDate(DateTime? date) => setState(() {
     _date = date;
-    if (date == null) _time = _repeat = null;
+    if (date != null) return;
+    _time = _repeat = _reminder = null;
   });
 
   Future<void> _pickDate() async {
@@ -190,6 +193,15 @@ class _AddTaskScreenState extends State<AddTaskScreen>
     );
   }
 
+  // The task with everything that you have chosen so far.
+  Task get _draft => (widget.task ?? const Task(id: 0, title: '')).edited(
+    '',
+    date: _date,
+    time: _time,
+    repeat: _repeat,
+    reminder: _reminder,
+  );
+
   // Whether closing the page would lose something that you have typed or changed.
   bool get _hasChanges {
     final task = widget.task;
@@ -198,7 +210,8 @@ class _AddTaskScreenState extends State<AddTaskScreen>
         _note.text != task.note ||
         _date != task.date ||
         _time != task.time ||
-        _repeat != task.repeat;
+        _repeat != task.repeat ||
+        _draft.wantedReminder != task.wantedReminder;
   }
 
   Future<void> _close() async {
@@ -234,6 +247,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
         date: _date,
         time: _time,
         repeat: _repeat,
+        reminder: _reminder,
       );
     } else {
       provider.addTask(
@@ -242,6 +256,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
         date: _date,
         time: _time,
         repeat: _repeat,
+        reminder: _reminder,
       );
     }
     Navigator.pop(context, true);
@@ -331,6 +346,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
   Widget _fields() {
     final now = DateTime.now();
     final date = _date;
+    final draft = _draft;
 
     return Column(
       children: [
@@ -357,7 +373,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
             onPickOther: _pickDate,
           ),
         ),
-        // A time and a repeat need a date, so they only show with one.
+        // The other choices need a date, so they only show with one.
         AnimatedRows(
           rows: [
             if (date != null)
@@ -367,7 +383,9 @@ class _AddTaskScreenState extends State<AddTaskScreen>
                   children: [
                     _timeSection(date, now),
                     const SizedBox(height: 16),
-                    _repeatSection(date),
+                    _repeatSection(date, draft),
+                    const SizedBox(height: 16),
+                    _reminderSection(draft, now),
                   ],
                 ),
               ),
@@ -540,9 +558,8 @@ class _AddTaskScreenState extends State<AddTaskScreen>
     );
   }
 
-  Widget _repeatSection(DateTime date) {
+  Widget _repeatSection(DateTime date, Task draft) {
     final repeat = _repeat;
-    final task = widget.task;
     return Column(
       children: [
         _SectionTitle(
@@ -550,11 +567,7 @@ class _AddTaskScreenState extends State<AddTaskScreen>
           value: Text(
             repeat == null
                 ? 'Never'
-                : repeatLabel(
-                    repeat,
-                    date,
-                    monthDay: date == task?.date ? task?.monthDay : null,
-                  ),
+                : repeatLabel(repeat, date, monthDay: draft.monthDay),
             style: context.text.accent,
           ),
         ),
@@ -563,6 +576,47 @@ class _AddTaskScreenState extends State<AddTaskScreen>
           index: repeat == null ? 0 : repeat.index + 1,
           onSelected: (i) =>
               setState(() => _repeat = i == 0 ? null : Repeat.values[i - 1]),
+        ),
+      ],
+    );
+  }
+
+  // The words on the right say when the reminder really comes. A key that can't
+  // work any more, such as one day before a task for today, is dimmed.
+  Widget _reminderSection(Task draft, DateTime now) {
+    final saved = draft.savedAt(now);
+    final next = saved.nextReminder(now);
+    final wanted = draft.wantedReminder;
+    final isPossible = draft.canHave(wanted, now) || saved.snoozedTo != null;
+    final chosen = switch (next) {
+      null => Reminder.none,
+      _ => isPossible ? wanted : Reminder.onTime,
+    };
+    return Column(
+      children: [
+        _SectionTitle(
+          'Reminder',
+          value: Text(
+            snoozeLabel(context, saved, now) ??
+                switch (next) {
+                  final next? => dayAndTime(
+                    context,
+                    next,
+                    TimeOfDay.fromDateTime(next),
+                    now,
+                  ),
+                  null when wanted != Reminder.none && _time == null =>
+                    'Choose a time first',
+                  null => 'None',
+                },
+            style: context.text.accent,
+          ),
+        ),
+        KeyTrack(
+          labels: [for (final reminder in Reminder.values) reminder.label],
+          canSelect: (i) => draft.canHave(Reminder.values[i], now),
+          index: chosen.index,
+          onSelected: (i) => setState(() => _reminder = Reminder.values[i]),
         ),
       ],
     );

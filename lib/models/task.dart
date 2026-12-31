@@ -27,6 +27,30 @@ enum Repeat {
   final String label;
 }
 
+// When the phone reminds you of a task.
+enum Reminder {
+  none('None'),
+  onTime('On time'),
+  tenMinutes('10 min', minutes: 10),
+  oneHour('1 hour', minutes: 60),
+  oneDay('1 day', minutes: 24 * 60);
+
+  const Reminder(this.label, {this.minutes = 0});
+
+  final String label;
+
+  // How long before the task is due.
+  final int minutes;
+
+  // Ten minutes before only means something with a time. And one day before is
+  // never the right moment for a task that you do every day.
+  bool fits(TimeOfDay? time, Repeat? repeat) => switch (this) {
+    none || onTime => true,
+    tenMinutes || oneHour => time != null,
+    oneDay => repeat != Repeat.daily,
+  };
+}
+
 // "no tasks", "1 task", or "12 tasks".
 String countOfTasks(int count) => switch (count) {
   0 => 'no tasks',
@@ -36,7 +60,7 @@ String countOfTasks(int count) => switch (count) {
 
 // A single to-do item. The title is one line, and the note has room for the
 // rest. The date and time are optional. A time only means something together with
-// a date, and so does a repeat.
+// a date, and so do a repeat and a reminder.
 //
 // Task.kt reads the same tasks when the app is closed. What both of them say
 // about a task has to be the same.
@@ -49,9 +73,10 @@ class Task {
     this.time,
     this.repeat,
     this.monthDay,
+    this.reminder,
     this.isPinned = false,
     this.isDone = false,
-    this.remindsOnDay = false,
+    this.remindsOnTime = false,
     this.isReminderSeen = false,
     this.snoozedTo,
   });
@@ -69,13 +94,16 @@ class Task {
   // shorter month.
   final int? monthDay;
 
+  // The one that you have chosen. Null if you left that to the app.
+  final Reminder? reminder;
+
   // A finished task keeps its pin for when you bring it back.
   final bool isPinned;
   final bool isDone;
 
-  // Whether the reminder comes on the day itself, because the task was saved
-  // after the moment one day before, or because it comes back every day.
-  final bool remindsOnDay;
+  // Whether the reminder comes on time: because you want that, or because its
+  // moment was over when the task was saved.
+  final bool remindsOnTime;
 
   // Whether you have opened the notifications since the reminder came.
   final bool isReminderSeen;
@@ -93,25 +121,44 @@ class Task {
     return DateTime(date.year, date.month, date.day, time.hour, time.minute);
   }
 
-  // One day before the task is due. Without a time, that is in the morning of
-  // the day before.
-  DateTime? get dueSoonAt => _momentBefore(days: 1);
+  // One day before the task is due.
+  DateTime? get dueSoonAt => momentOf(Reminder.oneDay);
 
   // The moment of the reminder.
   DateTime? get remindAt =>
-      snoozedTo ?? (remindsOnDay ? _momentBefore(days: 0) : dueSoonAt);
+      snoozedTo ?? momentOf(remindsOnTime ? Reminder.onTime : wantedReminder);
 
-  DateTime? _momentBefore({required int days}) {
+  // Without a choice, it comes one day before, or on time for a task that you do
+  // every day.
+  Reminder get wantedReminder =>
+      reminder ?? (repeat == Repeat.daily ? Reminder.onTime : Reminder.oneDay);
+
+  // When that reminder would come. For a task without a time, that is in the
+  // morning.
+  DateTime? momentOf(Reminder reminder) {
     final date = this.date;
-    if (date == null) return null;
+    if (date == null || reminder == Reminder.none) return null;
     final time = this.time ?? const TimeOfDay(hour: 9, minute: 0);
     return DateTime(
       date.year,
       date.month,
-      date.day - days,
+      date.day,
       time.hour,
-      time.minute,
+      time.minute - reminder.minutes,
     );
+  }
+
+  // Whether you can choose that reminder now. One that is over still makes sense
+  // for the next dates of a task that repeats.
+  bool canHave(Reminder reminder, DateTime now) =>
+      reminder.fits(time, repeat) &&
+      (repeat != null || !_isOver(momentOf(reminder), now));
+
+  // The first reminder that is still to come, on this date or on the next ones.
+  DateTime? nextReminder(DateTime now) {
+    final remindAt = this.remindAt;
+    if (!_isOver(remindAt, now)) return remindAt;
+    return next?.nextReminder(now);
   }
 
   bool isDueSoon(DateTime now) => _isOver(dueSoonAt, now);
@@ -141,8 +188,9 @@ class Task {
       time: time,
       repeat: repeat,
       monthDay: repeat == Repeat.monthly && day != nextDate.day ? day : null,
+      reminder: reminder,
       isPinned: isPinned,
-      remindsOnDay: repeat == Repeat.daily,
+      remindsOnTime: wantedReminder == Reminder.onTime,
     );
   }
 
@@ -154,19 +202,64 @@ class Task {
 
   // The task that counts by now. When you have missed one that repeats, the next
   // one takes its place as soon as that is due within a day. On the day itself,
-  // you can still finish it. After a snooze you can do that until the next one
-  // reminds you.
+  // you can still finish it, and after a snooze too, until the next one reminds
+  // you.
   Task atNow(DateTime now) {
     var task = this;
     final today = DateUtils.dateOnly(now);
-    while (!isDone && (task.date?.isBefore(today) ?? false)) {
+    while (!isDone) {
       final next = task.next;
       if (next == null) break;
-      final isSnoozed = task.snoozedTo != null;
-      if (!(isSnoozed ? next.isReminded(now) : next.isDueSoon(now))) break;
+      final isMissed = task.snoozedTo == null && task.date!.isBefore(today);
+      if (!next.isReminded(now) && !(isMissed && next.isDueSoon(now))) break;
       task = next;
     }
     return task;
+  }
+
+  // The task with other words, or on another date. The day of a month stays with
+  // the date, and a snooze with everything that decides when to remind you.
+  Task edited(
+    String title, {
+    String note = '',
+    DateTime? date,
+    TimeOfDay? time,
+    Repeat? repeat,
+    Reminder? reminder,
+  }) {
+    final fits = date != null && (reminder?.fits(time, repeat) ?? false);
+    final task = Task(
+      id: id,
+      title: title,
+      note: note,
+      date: date,
+      time: time,
+      repeat: repeat,
+      monthDay: date == this.date ? monthDay : null,
+      reminder: fits ? reminder : null,
+      isPinned: isPinned,
+      isDone: isDone,
+      snoozedTo: snoozedTo,
+    );
+    final isSameMoment =
+        date == this.date &&
+        time == this.time &&
+        task.wantedReminder == wantedReminder;
+    return isSameMoment ? task : task.copyWith(keepsSnooze: false);
+  }
+
+  // The task as it is when you save it now. A reminder that would be over comes
+  // on time instead. If that is over as well, there is nothing new to tell you. A
+  // snooze stays until it is over.
+  Task savedAt(DateTime now) {
+    final task = atNow(now);
+    final wanted = task.wantedReminder;
+    final saved = task.copyWith(
+      remindsOnTime:
+          wanted == Reminder.onTime || _isOver(task.momentOf(wanted), now),
+      keepsSnooze: !_isOver(task.snoozedTo, now),
+    );
+    return saved.copyWith(isReminderSeen: saved.isReminded(now));
   }
 
   // A finished task no longer repeats, because the next one does.
@@ -176,9 +269,10 @@ class Task {
     note: note,
     date: date,
     time: time,
+    reminder: reminder,
     isPinned: isPinned,
     isDone: true,
-    remindsOnDay: remindsOnDay,
+    remindsOnTime: remindsOnTime,
     isReminderSeen: isReminderSeen,
   );
 
@@ -219,7 +313,7 @@ class Task {
     int? id,
     bool? isPinned,
     bool? isDone,
-    bool? remindsOnDay,
+    bool? remindsOnTime,
     bool? isReminderSeen,
     bool keepsSnooze = true,
   }) => Task(
@@ -230,9 +324,10 @@ class Task {
     time: time,
     repeat: repeat,
     monthDay: monthDay,
+    reminder: reminder,
     isPinned: isPinned ?? this.isPinned,
     isDone: isDone ?? this.isDone,
-    remindsOnDay: remindsOnDay ?? this.remindsOnDay,
+    remindsOnTime: remindsOnTime ?? this.remindsOnTime,
     isReminderSeen: isReminderSeen ?? this.isReminderSeen,
     snoozedTo: keepsSnooze ? snoozedTo : null,
   );
@@ -247,9 +342,10 @@ class Task {
     if (time case final time?) 'time': [time.hour, time.minute],
     if (repeat case final repeat?) 'repeat': repeat.name,
     'monthDay': ?monthDay,
+    if (reminder case final reminder?) 'reminder': reminder.name,
     if (isPinned) 'pinned': true,
     if (isDone) 'done': true,
-    if (remindsOnDay) 'onDay': true,
+    if (remindsOnTime) 'onDay': true,
     if (isReminderSeen) 'seen': true,
     if (snoozedTo case final to?)
       'snooze': [to.year, to.month, to.day, to.hour, to.minute],
@@ -289,9 +385,10 @@ class Task {
           final int day => day,
           _ => null,
         },
+        reminder: Reminder.values.asNameMap()[task['reminder']],
         isPinned: task['pinned'] == true,
         isDone: task['done'] == true,
-        remindsOnDay: task['onDay'] == true,
+        remindsOnTime: task['onDay'] == true,
         isReminderSeen: task['seen'] == true,
         snoozedTo: switch (task['snooze']) {
           [
