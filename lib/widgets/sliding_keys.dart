@@ -13,6 +13,7 @@ class SlidingKeys extends StatefulWidget {
     super.key,
     required this.index,
     required this.count,
+    this.canSelect,
     required this.radius,
     required this.onSelected,
     required this.itemBuilder,
@@ -20,6 +21,9 @@ class SlidingKeys extends StatefulWidget {
 
   final int index;
   final int count;
+
+  // Without this, you can select all of them.
+  final bool Function(int index)? canSelect;
   final double radius;
   final ValueChanged<int> onSelected;
   final Widget Function(BuildContext context, int index, bool selected)
@@ -33,8 +37,10 @@ class _SlidingKeysState extends State<SlidingKeys> {
   // Where the finger is, while it slides the key.
   double? _finger;
 
+  bool _canSelect(int index) => widget.canSelect?.call(index) ?? true;
+
   void _select(int index) {
-    if (index == widget.index) return;
+    if (index == widget.index || !_canSelect(index)) return;
     Haptics.tick();
     widget.onSelected(index);
   }
@@ -99,12 +105,14 @@ class _SlidingKeysState extends State<SlidingKeys> {
 
   Widget _item(BuildContext context, int index) {
     final selected = index == widget.index;
+    final isEnabled = selected || _canSelect(index);
     return Semantics(
       container: true,
       button: true,
+      enabled: isEnabled,
       selected: selected,
       child: InkWell(
-        onTap: () => _select(index),
+        onTap: isEnabled ? () => _select(index) : null,
         borderRadius: BorderRadius.circular(widget.radius),
         child: Center(child: widget.itemBuilder(context, index, selected)),
       ),

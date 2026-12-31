@@ -64,16 +64,17 @@ class TaskProvider extends ChangeNotifier {
     DateTime? date,
     TimeOfDay? time,
     Repeat? repeat,
+    Reminder? reminder,
   }) {
-    final task = Task(
-      id: _nextId++,
-      title: title,
+    final task = Task(id: _nextId++, title: title).edited(
+      title,
       note: note,
       date: date,
       time: time,
       repeat: repeat,
+      reminder: reminder,
     );
-    _tasks.add(_justSaved(task));
+    _tasks.add(task.savedAt(DateTime.now()));
     _changed();
   }
 
@@ -85,24 +86,19 @@ class TaskProvider extends ChangeNotifier {
     DateTime? date,
     TimeOfDay? time,
     Repeat? repeat,
+    Reminder? reminder,
   }) => _replace(
     id,
-    (task) => _justSaved(
-      Task(
-        id: id,
-        title: title,
-        note: note,
-        date: date,
-        time: time,
-        repeat: repeat,
-        monthDay: date == task.date ? task.monthDay : null,
-        isPinned: task.isPinned,
-        isDone: task.isDone,
-        snoozedTo: date == task.date && time == task.time
-            ? task.snoozedTo
-            : null,
-      ),
-    ),
+    (task) => task
+        .edited(
+          title,
+          note: note,
+          date: date,
+          time: time,
+          repeat: repeat,
+          reminder: reminder,
+        )
+        .savedAt(DateTime.now()),
   );
 
   void setPinned(int id, {required bool isPinned}) =>
@@ -115,7 +111,9 @@ class TaskProvider extends ChangeNotifier {
     final task = _tasks.where((task) => task.id == id).firstOrNull;
     var next = task?.next;
     if (next != null) {
-      next = _justSaved(next.copyWith(id: _nextId++, isPinned: false));
+      next = next
+          .copyWith(id: _nextId++, isPinned: false)
+          .savedAt(DateTime.now());
       _tasks.add(next);
     }
     _replace(id, (task) => task.finished());
@@ -137,20 +135,6 @@ class TaskProvider extends ChangeNotifier {
     _changed();
   }
 
-  // When it is too late to remind you one day before, the reminder comes on the
-  // day itself. If that is over as well, there is nothing new to tell you. One
-  // day before is never the right moment for a task that you do every day. A
-  // snooze stays until it is over.
-  static Task _justSaved(Task task) {
-    final now = DateTime.now();
-    var saved = task.atNow(now);
-    saved = saved.copyWith(
-      remindsOnDay: saved.repeat == Repeat.daily || saved.isDueSoon(now),
-      keepsSnooze: saved.snoozedTo?.isAfter(now) ?? false,
-    );
-    return saved.copyWith(isReminderSeen: saved.isReminded(now));
-  }
-
   // Removes a task and returns the position it had, so the UI can offer an undo.
   int deleteTask(int id) {
     final index = _tasks.indexWhere((task) => task.id == id);
@@ -170,10 +154,11 @@ class TaskProvider extends ChangeNotifier {
   // that, and keeps what you have added since.
   VoidCallback replaceAll(List<Task> backup) {
     final before = _tasks;
+    final now = DateTime.now();
     // The phone knows a reminder by the number of its task, so these tasks get
     // new ones, and their reminders start again.
     _tasks = [
-      for (final task in backup) _justSaved(task.copyWith(id: _nextId++)),
+      for (final task in backup) task.copyWith(id: _nextId++).savedAt(now),
     ];
     final next = _nextId;
     _changed();

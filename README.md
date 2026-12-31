@@ -15,7 +15,7 @@ https://github.com/user-attachments/assets/ad37a90d-0da3-4666-a2a6-401943f8340b
 - **New task:** tap **+** on Today, Week, or All, then give the task a title, with a note below it if you like. Enter goes from the title to the note, and starts a new line there. The day and time are optional too. Pull the dial to set the time in steps of 15 minutes. When you add a task from the Week tab, it starts on the day that is open there. If you go back before you save, the app asks before it throws away what you have typed.
 - **Repeat:** a task with a date can come back every day, every week, or every month. When you finish it, the next one is in the list right away. If you miss it, the next one takes its place when it is due.
 - **Edit and pin:** tap the pencil of a task to change anything about it. Tap its pin to keep it first on every tab until it is done.
-- **Notifications:** one day before a task is due, your phone reminds you of it, even when the app is closed. If you add it later than that, the reminder comes when it is due. Tap **Done** on the reminder to finish the task, or **Snooze 1 hour** if you want it to come back later. The bell in the upper right shows how many reminders are new. Tap it to see what is due within a day and what is overdue. If the bell has an exclamation mark, your phone can block the reminders, and that page helps you fix it.
+- **Notifications:** your phone reminds you before a task is due, even when the app is closed. Under **Reminder**, choose whether that is one day, one hour, or 10 minutes before, on time, or not at all. If that moment is over already, the reminder comes on time. Tap **Done** on the reminder to finish the task, or **Snooze 1 hour** if you want it to come back later. The bell in the upper right shows how many reminders are new. Tap it to see what is due within a day and what is overdue. If the bell has an exclamation mark, your phone can block the reminders, and that page helps you fix it.
 - **Widget:** the tasks of today on your home screen, together with the ones that are overdue. Tap a circle to finish a task without opening the app, or **+** to add one. To put it there, press and hold an empty place on your home screen, tap **Widgets**, and look for **ToDos**.
 - **Backup:** on the **More** tab, **Save a backup** puts all tasks in a file. You choose where, for example in Google Drive. **Restore a backup** brings them back, also on another phone.
 - **More:** the last tab also has the light mode, what the app is, who made it, its version, and **Check for updates**. If there is a newer version, the same button updates the app. It downloads only what has changed, which is usually a few MB.
@@ -185,12 +185,12 @@ They follow the touch feedback setting of the phone and need no permission. On A
 
 ## How the reminders work
 
-`Task.remindAt` is the moment of a reminder: one day before the task is due, or 9:00 AM on the day before if the task has no time. If that moment is over when you save the task, the reminder comes on the day itself, at the time of the task or at 9:00 AM. `Reminders.kt` asks Android to wake it up for the next one, shows it, and then asks for the one after that. It does the same after the phone restarts. It finds the tasks where the app has saved them, with `Tasks.kt`.
+`Task.remindAt` is the moment of a reminder. The page of a task lets you choose how long before the task is due that is. If you don't, it is one day before, or on time for a daily task. For a task without a time, everything counts from 9:00 AM. If the moment is over when you save the task, the reminder comes on time instead. `Reminders.kt` asks Android to wake it up for the next one, shows it, and then asks for the one after that. It does the same after the phone restarts. It finds the tasks where the app has saved them, with `Tasks.kt`.
 
 - **Permission:** Android asks for it when you save the first task that needs a reminder. If you refuse, the page behind the bell has a **Turn on** button.
 - **Changes:** if you move a task to another day, its reminder moves with it.
 - **Done and Snooze:** these buttons work while the app is closed. `Tasks.kt` changes the saved tasks for them, the same way as for the widget. A snooze is part of the task, so the page behind the bell knows about it too. It ends when you move the task to another time.
-- **Repeat:** a daily task reminds you on the day itself. Every task that repeats keeps reminding you on its next dates, even if you never open the app or finish it.
+- **Repeat:** a task that repeats keeps reminding you on its next dates, even if you never open the app or finish it.
 - **Timing:** the app asks for the exact minute. Only on Android 12, the settings can forbid that, and then a reminder can come an hour late.
 - **Alarm clock:** some phones hold back even a reminder with an exact minute, such as [OPPO](https://github.com/OpenTodoApp/OpenTodo/pull/3824) and [OnePlus](https://github.com/juev/lists/issues/207) phones with Android 16. So on the brands in `STRICT_MAKERS`, the app sets it as an alarm clock, which [Android never moves](https://developer.android.com/develop/background-work/services/alarms). It still comes as a notification, without the sound of an alarm. The phone can show a small clock in its status bar while a reminder is waiting. Any other phone gets the same after it was late once.
 - **Battery:** a phone can hold back a closed app to save its battery. The second time that you save a task with a reminder, the phone asks to let the app run in the background. If you refuse, the page behind the bell can ask again.
@@ -212,7 +212,7 @@ A widget is a part of the home screen, so Flutter can't draw it. `TodayWidget.kt
 
 There is only one open task of a series. When you finish it, it goes to **Done** as a task like any other, and `Task.next` takes its place. **Undo** takes that one away again.
 
-- **Missed:** `Task.atNow` moves a task to its next date when that is due within a day, but never on its own day. So a daily task that you miss for a week is in the list once, for today. After a snooze, it waits until the next reminder comes.
+- **Missed:** `Task.atNow` moves a task to its next date when the next reminder comes. Once the day of the task is over, it is enough that the next one is due within a day, unless you have snoozed the task. So a daily task that you miss for a week is in the list once, for today.
 - **The 31st:** a monthly task is due on the last day of a shorter month, and on the 31st again after that.
 
 ## How the backups work

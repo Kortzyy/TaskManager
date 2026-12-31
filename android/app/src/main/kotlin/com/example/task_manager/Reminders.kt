@@ -113,7 +113,7 @@ object Reminders {
     // still to come. So you get them all, even if you never open the app.
     private fun reminders(context: Context): List<Task> =
         Tasks.all(context)
-            .filter { it.hasDate && !it.isDone }
+            .filter { it.hasDate && !it.isDone && it.remindAt != Task.NEVER }
             .flatMap { task ->
                 val dates = mutableListOf(task)
                 while (dates.last().remindAt <= now()) dates += dates.last().next() ?: break
@@ -136,13 +136,10 @@ object Reminders {
     // There is no time zone in it, because 9:00 is 9:00 wherever you are.
     private fun timeFormat() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US)
 
-    // How long a notification stays: until the task is overdue, or until the end of
-    // the day if it comes at that moment. After a snooze, it stays for a day.
-    private fun until(task: Task): Long = when {
-        task.isSnoozed -> task.remindAt + DateUtils.DAY_IN_MILLIS
-        task.remindAt < task.deadline -> task.deadline
-        else -> midnightAfter(task.deadline)
-    }
+    // How long a notification stays: until the end of the day of its task. After a
+    // snooze, it stays for a day.
+    private fun until(task: Task): Long =
+        if (task.isSnoozed) task.remindAt + DateUtils.DAY_IN_MILLIS else midnightAfter(task.noon)
 
     fun midnightAfter(time: Long): Long =
         Calendar.getInstance().run {
@@ -285,14 +282,13 @@ object Reminders {
             callTo(context, RemindersReceiver::class.java, action, task.id),
         ).build()
 
-    // "Due tomorrow at 9:00 AM", or "Was due today" after a snooze for longer than
-    // that.
+    // "Due tomorrow at 9:00 AM", or "Was due today" when it comes later than that.
     private fun whenDue(context: Context, task: Task): String {
         val isToday = DateUtils.isToday(task.noon)
         val due = when {
             !isToday && task.noon > now() -> "Due tomorrow"
             !isToday -> "Was due yesterday"
-            task.remindAt > task.deadline -> "Was due today"
+            now() - task.deadline > DateUtils.MINUTE_IN_MILLIS -> "Was due today"
             else -> "Due today"
         }
         if (!task.hasTime) return due
