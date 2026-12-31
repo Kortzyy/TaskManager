@@ -41,8 +41,8 @@ abstract final class Phone {
   // on the phone. Both also work while the app is closed.
   static Future<void> refresh() => _ask<void>('refresh');
 
-  // Calls [onChange] with the tasks when the widget has changed them while the
-  // app is running.
+  // Calls [onChange] with the tasks when the widget or a reminder has changed them
+  // while the app is running.
   static void onTasksChanged(void Function(String tasks) onChange) =>
       _listen('tasksChanged', (tasks) => onChange(tasks! as String));
 

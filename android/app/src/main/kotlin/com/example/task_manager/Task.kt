@@ -23,8 +23,12 @@ class Task(private val json: JSONObject) {
     // The hour and the minute.
     private val time = numbers("time", 2)
 
+    // All five of them, for when to remind you again.
+    private val snooze = numbers("snooze", 5)
+
     val hasDate = date != null
     val hasTime = time != null
+    val isSnoozed = snooze != null
 
     // From here on, everything needs a date.
 
@@ -44,7 +48,15 @@ class Task(private val json: JSONObject) {
 
     // The moment of the reminder.
     val remindAt: Long
-        get() = if (json.optBoolean("onDay")) momentBefore(days = 0) else dueSoonAt
+        get() = when {
+            snooze != null -> {
+                val (year, month, day, hour, minute) = snooze
+                GregorianCalendar(year, month - 1, day, hour, minute).timeInMillis
+            }
+
+            json.optBoolean("onDay") -> momentBefore(days = 0)
+            else -> dueSoonAt
+        }
 
     private fun momentBefore(days: Int) = moment(time?.get(0) ?: 9, time?.get(1) ?: 0, days)
 
@@ -73,26 +85,43 @@ class Task(private val json: JSONObject) {
             "monthDay" to monthDay.takeIf { repeat == "monthly" && it != nextDay },
             "onDay" to (repeat == "daily"),
             "seen" to false,
+            "snooze" to null,
         )
     }
 
     // The task that counts by now. When you have missed one that repeats, the
     // next one takes its place as soon as that is due within a day. On the day
-    // itself, you can still finish it.
+    // itself, you can still finish it. After a snooze you can do that until the
+    // next one reminds you.
     fun atNow(now: Long): Task {
         var task = this
         while (!isDone && hasDate && task.moment(24, 0) <= now) {
             val next = task.next() ?: break
-            if (next.dueSoonAt > now) break
+            if ((if (task.isSnoozed) next.remindAt else next.dueSoonAt) > now) break
             task = next
         }
         return task
     }
 
     // A finished task no longer repeats, because the next one does.
-    fun finished() = copy("done" to true, "repeat" to null, "monthDay" to null)
+    fun finished() = copy("done" to true, "repeat" to null, "monthDay" to null, "snooze" to null)
 
     fun reopened() = copy("done" to false)
+
+    // Reminds you again at that moment. If the next one reminds you before that,
+    // it takes the place of this one.
+    fun snoozed(until: Long): Task {
+        val moment = Calendar.getInstance()
+        moment.timeInMillis = minOf(until, next()?.remindAt ?: until)
+        val numbers = listOf(
+            moment.get(Calendar.YEAR),
+            moment.get(Calendar.MONTH) + 1,
+            moment.get(Calendar.DATE),
+            moment.get(Calendar.HOUR_OF_DAY),
+            moment.get(Calendar.MINUTE),
+        )
+        return copy("snooze" to JSONArray(numbers), "seen" to false)
+    }
 
     // The same as a new task, which the app saves with _justSaved in
     // lib/providers/task_provider.dart.

@@ -10,6 +10,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.PowerManager
 import android.os.Process
@@ -34,6 +35,11 @@ object Reminders {
     // Opens the app with its page of notifications.
     const val ACTION_OPEN = "com.example.task_manager.OPEN_REMINDERS"
 
+    // What the buttons of a notification do.
+    const val ACTION_FINISH = "com.example.task_manager.FINISH"
+    const val ACTION_SNOOZE = "com.example.task_manager.SNOOZE"
+
+    private const val ACTION_NEW_DAY = "com.example.task_manager.NEW_DAY"
     private const val CHANNEL = "reminders"
     private const val STILL_TO_COME = "still_to_come"
     private const val EXPECTED_AT = "expected_at"
@@ -61,8 +67,8 @@ object Reminders {
     fun update(context: Context) {
         val reminders = reminders(context)
 
-        // The other tasks, you have finished, seen in the app, or moved to another
-        // day.
+        // The other tasks, you have finished, snoozed, seen in the app, or moved to
+        // another day.
         val due = reminders.filter { it.remindAt <= now() }.map { it.id }
         val manager = notifications(context)
         for (shown in manager.activeNotifications) {
@@ -72,20 +78,28 @@ object Reminders {
         // The time of a reminder can be over because the phone has shown it, but
         // also because the phone has not called the app for it.
         val waiting = stillToCome(context)
-        showDue(context, reminders.filter { it.remindAt > now() || it.isIn(waiting) })
+        showDue(context, reminders.filter { it.remindAt > now() || it.isIn(waiting) }, waiting)
     }
 
-    // Shows what has to be shown by now, and waits for the rest.
+    // Shows what has to be shown by now, and waits for the rest. What is there
+    // already is shown again, because "tomorrow" can be "today" by now.
     fun showDue(context: Context) {
         val waiting = stillToCome(context)
-        showDue(context, reminders(context).filter { it.isIn(waiting) })
+        val shown = notifications(context).activeNotifications.map { it.id }
+        showDue(context, reminders(context).filter { it.isIn(waiting) || it.id in shown }, waiting)
     }
 
-    private fun showDue(context: Context, reminders: List<Task>) {
-        val (due, later) = reminders.partition { it.remindAt <= now() }
-        if (due.isNotEmpty() && isPhoneLate(context)) rememberDelay(context)
+    private fun showDue(context: Context, reminders: List<Task>, waiting: Map<Int, Long>) {
+        val (over, later) = reminders.partition { it.remindAt <= now() }
+        if (over.isNotEmpty() && isPhoneLate(context)) rememberDelay(context)
         // A phone that was off for a day can be too late.
-        due.filter { until(it) > now() }.forEach { show(context, it) }
+        val due = over.filter { until(it) > now() }
+        due.forEach { show(context, it, isNew = it.isIn(waiting)) }
+        val midnight = midnightAfter(now())
+        if (due.any { until(it) > midnight }) {
+            val newDay = callTo(context, RemindersReceiver::class.java, ACTION_NEW_DAY)
+            callAt(context, midnight, newDay)
+        }
 
         val times = later.map {
             JSONObject().put("id", it.id).put("remindAt", timeFormat().format(Date(it.remindAt)))
@@ -122,10 +136,13 @@ object Reminders {
     // There is no time zone in it, because 9:00 is 9:00 wherever you are.
     private fun timeFormat() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US)
 
-    // The notification says "Due tomorrow" or "Due today", and this is how long
-    // that is true.
-    private fun until(task: Task): Long =
-        if (task.remindAt < task.deadline) task.deadline else midnightAfter(task.deadline)
+    // How long a notification stays: until the task is overdue, or until the end of
+    // the day if it comes at that moment. After a snooze, it stays for a day.
+    private fun until(task: Task): Long = when {
+        task.isSnoozed -> task.remindAt + DateUtils.DAY_IN_MILLIS
+        task.remindAt < task.deadline -> task.deadline
+        else -> midnightAfter(task.deadline)
+    }
 
     fun midnightAfter(time: Long): Long =
         Calendar.getInstance().run {
@@ -158,12 +175,7 @@ object Reminders {
 
     private fun wakeUpAt(context: Context, time: Long?) {
         val alarms = context.getSystemService(AlarmManager::class.java)
-        val wakeUp = PendingIntent.getBroadcast(
-            context,
-            0,
-            Intent(context, RemindersReceiver::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+        val wakeUp = callTo(context, RemindersReceiver::class.java)
         val expected = texts(context).edit().remove(EXPECTED_AT)
         if (time == null) {
             alarms.cancel(wakeUp)
@@ -187,8 +199,19 @@ object Reminders {
         expected.apply()
     }
 
+    // For something that can wait until you look at the phone, because it doesn't
+    // wake up the phone.
+    fun callAt(context: Context, time: Long, call: PendingIntent) {
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        if (canBeExact(alarms)) {
+            alarms.setExact(AlarmManager.RTC, time, call)
+        } else {
+            alarms.set(AlarmManager.RTC, time, call)
+        }
+    }
+
     // The settings of Android 12 can forbid alarms to the minute.
-    fun canBeExact(alarms: AlarmManager): Boolean =
+    private fun canBeExact(alarms: AlarmManager): Boolean =
         Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
 
     private fun needsAlarmClock(context: Context): Boolean =
@@ -226,7 +249,8 @@ object Reminders {
         texts(context).edit().putBoolean(NEEDS_SETTINGS, false).apply()
     }
 
-    private fun show(context: Context, task: Task) {
+    // The phone makes a sound only if the reminder is new.
+    private fun show(context: Context, task: Task, isNew: Boolean) {
         val notification = if (Build.VERSION.SDK_INT >= 26) {
             Notification.Builder(context, CHANNEL).setTimeoutAfter(until(task) - now())
         } else {
@@ -242,20 +266,37 @@ object Reminders {
                 .setColor(context.getColor(R.color.app_violet))
                 .setContentTitle(task.title)
                 .setContentText(whenDue(context, task))
+                .setWhen(task.remindAt)
+                .setOnlyAlertOnce(!isNew)
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setContentIntent(MainActivity.open(context, ACTION_OPEN))
                 .setAutoCancel(true)
+                .addAction(button(context, "Done", ACTION_FINISH, task))
+                .addAction(button(context, "Snooze 1 hour", ACTION_SNOOZE, task))
                 .build(),
         )
     }
 
-    // "Due tomorrow at 9:00 AM". Without a time, a task is due by midnight at
-    // the end of its day.
+    // Since Android 7, a button in a notification has no icon.
+    private fun button(context: Context, label: String, action: String, task: Task) =
+        Notification.Action.Builder(
+            null as Icon?,
+            label,
+            callTo(context, RemindersReceiver::class.java, action, task.id),
+        ).build()
+
+    // "Due tomorrow at 9:00 AM", or "Was due today" after a snooze for longer than
+    // that.
     private fun whenDue(context: Context, task: Task): String {
-        val moment = if (task.hasTime) task.deadline else task.deadline - 1
-        val day = if (DateUtils.isToday(moment)) "today" else "tomorrow"
-        if (!task.hasTime) return "Due $day"
-        return "Due $day at ${DateFormat.getTimeFormat(context).format(Date(moment))}"
+        val isToday = DateUtils.isToday(task.noon)
+        val due = when {
+            !isToday && task.noon > now() -> "Due tomorrow"
+            !isToday -> "Was due yesterday"
+            task.remindAt > task.deadline -> "Was due today"
+            else -> "Due today"
+        }
+        if (!task.hasTime) return due
+        return "$due at ${DateFormat.getTimeFormat(context).format(Date(task.deadline))}"
     }
 
     fun canShow(context: Context): Boolean {
@@ -287,6 +328,12 @@ object Reminders {
 // The phone calls this when it is time for the next reminder. It forgets that
 // time when it is switched off, so it also calls this after it has started, when
 // its clock is changed, and when the app may set alarms to the minute again.
+//
+// It is also called when you tap a button of a notification.
 class RemindersReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Reminders.showDue(context)
+    override fun onReceive(context: Context, intent: Intent) = when (intent.action) {
+        Reminders.ACTION_FINISH -> Tasks.finish(context, intent.task)
+        Reminders.ACTION_SNOOZE -> Tasks.snooze(context, intent.task)
+        else -> Reminders.showDue(context)
+    }
 }
