@@ -5,8 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/app_theme.dart';
 import 'strike_text.dart';
 
-// A round checkbox with a full 48px touch target. Its ring closes along with
-// the line through the task.
+// A round checkbox with a full 48px touch target.
 class TaskCheck extends StatelessWidget {
   const TaskCheck({
     super.key,
@@ -14,18 +13,18 @@ class TaskCheck extends StatelessWidget {
     required this.isDone,
     required this.strike,
     required this.onTap,
+    this.size = CheckCircle.large,
   });
-
-  static const _size = 28.0;
 
   // The empty space on each side of the circle. A row that ends in a check
   // leaves it out of its margin, so that the circle is what lines up.
-  static const inset = (AppGrid.touchTarget - _size) / 2;
+  static const inset = (AppGrid.touchTarget - CheckCircle.large) / 2;
 
   final String title;
   final bool isDone;
   final Strike strike;
   final VoidCallback onTap;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -38,16 +37,29 @@ class TaskCheck extends StatelessWidget {
         radius: AppGrid.touchTarget / 2,
         child: SizedBox.square(
           dimension: AppGrid.touchTarget,
-          child: Center(
-            child: CustomPaint(
-              size: const Size.square(_size),
-              painter: _CheckPainter(strike.line, context.colors),
-            ),
-          ),
+          child: Center(child: CheckCircle(strike, size: size)),
         ),
       ),
     );
   }
+}
+
+// The circle by itself. Its ring closes along with the line through the words.
+class CheckCircle extends StatelessWidget {
+  const CheckCircle(this.strike, {super.key, required this.size});
+
+  // For a task, and for a step of one.
+  static const large = 28.0;
+  static const small = 22.0;
+
+  final Strike strike;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: Size.square(size),
+    painter: _CheckPainter(strike.line, context.colors),
+  );
 }
 
 class _CheckPainter extends CustomPainter {
@@ -88,7 +100,7 @@ class _CheckPainter extends CustomPainter {
     canvas
       ..save()
       ..translate(center.dx, center.dy)
-      ..scale(filled)
+      ..scale(filled * size.width / CheckCircle.large)
       ..drawPath(
         Path()
           ..moveTo(-5.5, 0.5)

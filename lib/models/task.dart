@@ -51,6 +51,9 @@ enum Reminder {
   };
 }
 
+// One line of the checklist in a task.
+typedef TaskStep = ({String text, bool isDone});
+
 // "no tasks", "1 task", or "12 tasks".
 String countOfTasks(int count) => switch (count) {
   0 => 'no tasks',
@@ -59,8 +62,9 @@ String countOfTasks(int count) => switch (count) {
 };
 
 // A single to-do item. The title is one line, and the note has room for the
-// rest. The date and time are optional. A time only means something together with
-// a date, and so do a repeat and a reminder.
+// rest. A big task can have steps, which you tick off one by one. The date and
+// time are optional. A time only means something together with a date, and so do a
+// repeat and a reminder.
 //
 // Task.kt reads the same tasks when the app is closed. What both of them say
 // about a task has to be the same.
@@ -69,6 +73,7 @@ class Task {
     required this.id,
     required this.title,
     this.note = '',
+    this.steps = const [],
     this.date,
     this.time,
     this.repeat,
@@ -84,6 +89,9 @@ class Task {
   final int id;
   final String title;
   final String note;
+
+  // Ticking off the last one doesn't finish the task.
+  final List<TaskStep> steps;
   final DateTime? date;
   final TimeOfDay? time;
 
@@ -170,7 +178,8 @@ class Task {
 
   bool isOverdue(DateTime now) => !isDone && (deadline?.isBefore(now) ?? false);
 
-  // The same task on its next date. Null if it doesn't repeat.
+  // The same task on its next date, with all steps still to do. Null if it doesn't
+  // repeat.
   Task? get next {
     final (date, repeat) = (this.date, this.repeat);
     if (date == null || repeat == null) return null;
@@ -184,6 +193,7 @@ class Task {
       id: id,
       title: title,
       note: note,
+      steps: [for (final step in steps) (text: step.text, isDone: false)],
       date: nextDate,
       time: time,
       repeat: repeat,
@@ -222,6 +232,7 @@ class Task {
   Task edited(
     String title, {
     String note = '',
+    List<TaskStep> steps = const [],
     DateTime? date,
     TimeOfDay? time,
     Repeat? repeat,
@@ -232,6 +243,7 @@ class Task {
       id: id,
       title: title,
       note: note,
+      steps: steps,
       date: date,
       time: time,
       repeat: repeat,
@@ -267,6 +279,7 @@ class Task {
     id: id,
     title: title,
     note: note,
+    steps: steps,
     date: date,
     time: time,
     reminder: reminder,
@@ -285,9 +298,11 @@ class Task {
     return TaskGroup.comingUp;
   }
 
-  // Whether the title and the note have every word that you search for.
+  // Whether the title, the note, and the steps have every word that you search
+  // for.
   bool matches(String search) {
-    final text = '$title\n$note'.toLowerCase();
+    final lines = [title, note, for (final step in steps) step.text];
+    final text = lines.join('\n').toLowerCase();
     return search.toLowerCase().split(RegExp(r'\s+')).every(text.contains);
   }
 
@@ -311,6 +326,7 @@ class Task {
 
   Task copyWith({
     int? id,
+    List<TaskStep>? steps,
     bool? isPinned,
     bool? isDone,
     bool? remindsOnTime,
@@ -320,6 +336,7 @@ class Task {
     id: id ?? this.id,
     title: title,
     note: note,
+    steps: steps ?? this.steps,
     date: date,
     time: time,
     repeat: repeat,
@@ -333,11 +350,19 @@ class Task {
   );
 
   // A task as it is kept on the phone. The date and the time are parts of a
-  // calendar and a clock, so they stay the same in another time zone.
+  // calendar and a clock, so they stay the same in another time zone. The steps
+  // that are done have a list of their own, with their places. So Task.kt only has
+  // to leave that out for the next date.
   Map<String, Object?> toJson() => {
     'id': id,
     'title': title,
     if (note.isNotEmpty) 'note': note,
+    if (steps.isNotEmpty) 'steps': [for (final step in steps) step.text],
+    if (steps.any((step) => step.isDone))
+      'doneSteps': [
+        for (final (i, step) in steps.indexed)
+          if (step.isDone) i,
+      ],
     if (date case final date?) 'date': [date.year, date.month, date.day],
     if (time case final time?) 'time': [time.hour, time.minute],
     if (repeat case final repeat?) 'repeat': repeat.name,
@@ -358,12 +383,21 @@ class Task {
             final Map<String, Object?> task) {
       // Before there were notes, a title could have more than one line.
       final lines = title.split('\n');
+      final done = task['doneSteps'];
       return Task(
         id: id,
         title: lines.first,
         note: switch (task['note']) {
           final String note => note,
           _ => lines.skip(1).join('\n').trim(),
+        },
+        steps: switch (task['steps']) {
+          final List<Object?> steps => [
+            for (final (i, step) in steps.indexed)
+              if (step is String)
+                (text: step, isDone: done is List && done.contains(i)),
+          ],
+          _ => const [],
         },
         date: switch (task['date']) {
           [final int year, final int month, final int day] => DateTime(

@@ -11,9 +11,10 @@ https://github.com/user-attachments/assets/ad37a90d-0da3-4666-a2a6-401943f8340b
 
 - **Today:** a pile of cards with the next task in front. Drag across its title to cross it out, or tap the check. Tap another card to bring it to the front.
 - **Week:** how full each day is. Every block is a task: filled when it is done, outlined when it isn't, and red when it is overdue. Tap a day, or slide over the days, to see the tasks.
-- **All:** every task, grouped into pinned, overdue, today, coming up, and no date. Finished tasks have their own side. The search bar looks in titles and notes. Swipe left or tap the bin to delete a task, and tap **Undo** if you change your mind.
+- **All:** every task, grouped into pinned, overdue, today, coming up, and no date. Finished tasks have their own side. The search bar looks in titles, notes, and steps. Swipe left or tap the bin to delete a task, and tap **Undo** if you change your mind.
 - **New task:** tap **+** on Today, Week, or All, then give the task a title, with a note below it if you like. Enter goes from the title to the note, and starts a new line there. The day and time are optional too. Pull the dial to set the time in steps of 15 minutes. When you add a task from the Week tab, it starts on the day that is open there. If you go back before you save, the app asks before it throws away what you have typed.
-- **Repeat:** a task with a date can come back every day, every week, or every month. When you finish it, the next one is in the list right away. If you miss it, the next one takes its place when it is due.
+- **Checklist:** split a big task into small steps. On the page of a task, tap **Add a checklist** and write one step on each line, or paste a whole list. Then tap a step to tick it off, wherever you see the task. The task itself stays open until you finish it.
+- **Repeat:** a task with a date can come back every day, every week, or every month. When you finish it, the next one is in the list right away, with all its steps open again. If you miss it, the next one takes its place when it is due.
 - **Edit and pin:** tap the pencil of a task to change anything about it. Tap its pin to keep it first on every tab until it is done.
 - **Notifications:** your phone reminds you before a task is due, even when the app is closed. Under **Reminder**, choose whether that is one day, one hour, or 10 minutes before, on time, or not at all. If that moment is over already, the reminder comes on time. Tap **Done** on the reminder to finish the task, or **Snooze 1 hour** if you want it to come back later. The bell in the upper right shows how many reminders are new. Tap it to see what is due within a day and what is overdue. If the bell has an exclamation mark, your phone can block the reminders, and that page helps you fix it.
 - **Widget:** the tasks of today on your home screen, together with the ones that are overdue. Tap a circle to finish a task without opening the app, or **+** to add one. To put it there, press and hold an empty place on your home screen, tap **Widgets**, and look for **ToDos**.
@@ -125,8 +126,8 @@ lib/
                     adds and edits tasks
   theme/            Colors and surfaces for both modes, text styles, and the alignment grid
   utils/            Date labels, vibrations, the version, the updates, and calls to the phone
-  widgets/          Logo, dock, bell, add key, search field, task pile, task row, day sheet,
-                    time dial, and their parts
+  widgets/          Logo, dock, bell, add key, search field, task pile, task row, checklist,
+                    day sheet, time dial, and their parts
 android/app/src/main/kotlin/
                     The Android side of utils/phone.dart: the reminders, the widget, the
                     tasks that both of them show, and the files of a backup

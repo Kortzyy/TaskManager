@@ -13,6 +13,7 @@ import 'surface.dart';
 import 'task_actions.dart';
 import 'task_buttons.dart';
 import 'task_check.dart';
+import 'task_steps.dart';
 
 // The tasks as a pile of cards. The next one lies in front, with its title in
 // large type. The others look out from below it, and come to the front when you
@@ -223,7 +224,7 @@ class _PileLayout {
     this.width,
     this.scaler,
     this.text,
-    this.noteStyle,
+    this.defaultStyle,
     this.edge,
   );
 
@@ -238,7 +239,7 @@ class _PileLayout {
       width,
       scaler,
       text,
-      DefaultTextStyle.of(context).style.merge(text.caption),
+      DefaultTextStyle.of(context).style,
       lineOf(text.title) + 2 + lineOf(text.caption) + 28,
     );
   }
@@ -246,25 +247,32 @@ class _PileLayout {
   final double width;
   final TextScaler scaler;
   final AppText text;
-  final TextStyle noteStyle;
+  final TextStyle defaultStyle;
 
   // How much of a card is visible below the one in front of it.
   final double edge;
 
-  _Face frontOf(Task task) => front(task.title, note: task.note);
+  _Face frontOf(Task task) =>
+      front(task.title, note: task.note, steps: task.steps);
 
-  _Face front(String title, {String note = ''}) => _Face.of(
+  _Face front(
+    String title, {
+    String note = '',
+    List<TaskStep> steps = const [],
+  }) => _Face.of(
     title,
     note: note,
-    noteStyle: noteStyle,
-    width: width - AppGrid.cardPadding * 2 - 2,
+    steps: steps,
+    defaultStyle: defaultStyle,
+    width: width - AppGrid.cardPadding - _Face.left,
     scaler: scaler,
     text: text,
   );
 }
 
 // The front of a card, with its title as large as it can be without splitting
-// a word or running over too many lines, and the start of its note.
+// a word or running over too many lines, the start of its note, and all of its
+// steps.
 class _Face {
   const _Face(
     this.title,
@@ -279,7 +287,8 @@ class _Face {
   factory _Face.of(
     String title, {
     required String note,
-    required TextStyle noteStyle,
+    required List<TaskStep> steps,
+    required TextStyle defaultStyle,
     required double width,
     required TextScaler scaler,
     required AppText text,
@@ -315,11 +324,21 @@ class _Face {
     }
     var shownNote = '';
     if (note.isNotEmpty) {
+      final noteStyle = defaultStyle.merge(text.caption);
       final painter = painterFor(note, noteStyle, noteLines)
         ..layout(maxWidth: width);
       shownNote = _shownBy(painter, note);
       textHeight += _aboveNote + painter.height;
       painter.dispose();
+    }
+    if (steps.isNotEmpty) {
+      textHeight += _aboveSteps;
+      textHeight += TaskSteps.heightOf(
+        steps,
+        style: defaultStyle.merge(TaskSteps.styleOf(text)),
+        scaler: scaler,
+        width: width,
+      );
     }
     // Next to the buttons, a long caption takes two lines.
     final captionHeight = math.max(
@@ -356,11 +375,14 @@ class _Face {
         : text;
   }
 
+  // The words start a little further to the right than in a list.
+  static const left = AppGrid.cardPadding + 2;
   static const noteLines = 4;
   static const _dots = '\u2026';
   static const _above = 12.0;
   static const _aboveTitle = 4.0;
   static const _aboveNote = 8.0;
+  static const _aboveSteps = 6.0;
   static const _belowText = 28.0;
   static const _below = 22.0;
   static const keySize = Size(86, 60);
@@ -600,6 +622,9 @@ class _TaskFace extends StatelessWidget {
           canDelete: false,
           color: context.colors.textMuted,
         ),
+        steps: task.steps.isEmpty
+            ? null
+            : TaskSteps(task: task, left: _Face.left, textScaler: face.scaler),
         hint: 'Drag across to finish',
         action: KeyButton(
           onTap: toggle,
@@ -660,6 +685,7 @@ class _FaceLayout extends StatelessWidget {
     this.isOverdue = false,
     this.buttons,
     required this.title,
+    this.steps,
     required this.hint,
     required this.action,
   });
@@ -669,6 +695,7 @@ class _FaceLayout extends StatelessWidget {
   final bool isOverdue;
   final Widget? buttons;
   final Widget title;
+  final Widget? steps;
   final String hint;
   final Widget action;
 
@@ -679,17 +706,14 @@ class _FaceLayout extends StatelessWidget {
       minHeight: face.height,
       maxHeight: face.height,
       child: Padding(
-        padding: const EdgeInsets.only(
-          left: AppGrid.cardPadding + 2,
-          top: _Face._above,
-          bottom: _Face._below,
-        ),
+        padding: const EdgeInsets.only(top: _Face._above, bottom: _Face._below),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
               height: face.captionHeight,
               padding: EdgeInsets.only(
+                left: _Face.left,
                 right: AppGrid.cardPadding - TaskButtons.inset,
               ),
               child: Row(
@@ -710,41 +734,39 @@ class _FaceLayout extends StatelessWidget {
               ),
             ),
             const SizedBox(height: _Face._aboveTitle),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(right: AppGrid.cardPadding),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    title,
-                    if (face.note.isNotEmpty) ...[
-                      const SizedBox(height: _Face._aboveNote),
-                      Text(
-                        face.note,
-                        maxLines: _Face.noteLines,
-                        overflow: TextOverflow.ellipsis,
-                        textScaler: face.scaler,
-                        style: context.text.caption,
-                      ),
-                    ],
-                    const Spacer(),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            hint,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            textScaler: face.scaler,
-                            style: context.text.caption,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        SizedBox.fromSize(size: _Face.keySize, child: action),
-                      ],
-                    ),
-                  ],
+            _line(title),
+            if (face.note.isNotEmpty) ...[
+              const SizedBox(height: _Face._aboveNote),
+              _line(
+                Text(
+                  face.note,
+                  maxLines: _Face.noteLines,
+                  overflow: TextOverflow.ellipsis,
+                  textScaler: face.scaler,
+                  style: context.text.caption,
                 ),
+              ),
+            ],
+            if (steps case final steps?) ...[
+              const SizedBox(height: _Face._aboveSteps),
+              steps,
+            ],
+            const Spacer(),
+            _line(
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      hint,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textScaler: face.scaler,
+                      style: context.text.caption,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox.fromSize(size: _Face.keySize, child: action),
+                ],
               ),
             ),
           ],
@@ -752,6 +774,14 @@ class _FaceLayout extends StatelessWidget {
       ),
     );
   }
+
+  Widget _line(Widget child) => Padding(
+    padding: const EdgeInsets.only(
+      left: _Face.left,
+      right: AppGrid.cardPadding,
+    ),
+    child: child,
+  );
 }
 
 // The part of a card that looks out from below the one in front of it.
@@ -761,6 +791,12 @@ class _TaskEdge extends StatelessWidget {
   final Task task;
   final DateTime now;
   final VoidCallback? onTap;
+
+  // "2 of 5", because there is no room for the steps themselves.
+  String get _progress {
+    final done = task.steps.where((step) => step.isDone).length;
+    return '$done of ${task.steps.length}';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -781,9 +817,7 @@ class _TaskEdge extends StatelessWidget {
                   child: Container(
                     height: double.infinity,
                     alignment: Alignment.centerLeft,
-                    padding: const EdgeInsets.only(
-                      left: AppGrid.cardPadding + 2,
-                    ),
+                    padding: const EdgeInsets.only(left: _Face.left),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -806,6 +840,14 @@ class _TaskEdge extends StatelessWidget {
                                   size: 16,
                                   color: context.colors.mark,
                                   semanticLabel: 'Pinned',
+                                ),
+                              ),
+                            if (task.steps.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 8),
+                                child: Text(
+                                  _progress,
+                                  style: context.text.caption,
                                 ),
                               ),
                           ],
@@ -860,11 +902,9 @@ class _MoreEdge extends StatelessWidget {
           onTap();
         },
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppGrid.cardPadding + 2,
-            0,
-            AppGrid.cardPadding,
-            0,
+          padding: const EdgeInsets.only(
+            left: _Face.left,
+            right: AppGrid.cardPadding,
           ),
           child: Row(
             children: [

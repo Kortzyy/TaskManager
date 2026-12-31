@@ -10,9 +10,14 @@ import '../theme/app_theme.dart';
 class Strike {
   const Strike({required this.line, required this.held, this.onExtent});
 
-  // A line that runs all the way through, for text that nobody can touch.
+  // A line that runs all the way through, and one that has not started, for text
+  // that nobody can cross out by hand.
   static const done = Strike(
     line: kAlwaysCompleteAnimation,
+    held: kAlwaysDismissedAnimation,
+  );
+  static const none = Strike(
+    line: kAlwaysDismissedAnimation,
     held: kAlwaysDismissedAnimation,
   );
 
